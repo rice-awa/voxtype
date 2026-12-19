@@ -2,7 +2,7 @@
 # This example does not change ~/.config/voxtype/config.toml or send audio off-device.
 [hybrid]
 enabled = true
-threads = 4
+threads = 2  # Conservative starting point for two physical CPU cores; benchmark locally.
 update_interval_ms = 80
 max_recording_secs = 900  # safety cutoff cancels, never uploads automatically
 # model_dir = "/absolute/path/to/the/verified/model"

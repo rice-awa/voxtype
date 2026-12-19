@@ -2,6 +2,12 @@
 # Inspect and exercise actual payloads; no installation, credentials or microphone.
 set -euo pipefail
 export LC_ALL=C
+source /etc/os-release
+case "$ID:$VERSION_ID" in
+    ubuntu:24.04) max_glibc=2.39 ;;
+    ubuntu:26.04) max_glibc=2.43 ;;
+    *) echo "Run ABI checks within the matching supported Ubuntu release." >&2; exit 1 ;;
+esac
 core=$(realpath -- "${1:?usage: check-debs.sh core.deb addon.deb}")
 addon=$(realpath -- "${2:?usage: check-debs.sh core.deb addon.deb}")
 tmp=$(mktemp -d)
@@ -19,11 +25,11 @@ for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
         [[ ! -e "$stage/$path" ]] || { echo "Unexpected install side effect: $path" >&2; exit 1; }
     done
     (cd "$stage" && md5sum -c --quiet DEBIAN/md5sums)
-    # Ensure payloads on disk are executable on amd64 Ubuntu 24.04, not Debian 13 builds.
+    # Ensure payloads on disk are executable on the selected Ubuntu release, not in an unrelated relabelled build.
     while IFS= read -r -d '' elf; do
         readelf -h "$elf" | grep 'Machine:' | grep -q 'Advanced Micro Devices X86-64'
         highest=$(objdump -T "$elf" | sed -nE 's/.*\(GLIBC_([0-9.]+)\).*/\1/p' | sort -Vu | tail -1)
-        [[ -n $highest ]] && dpkg --compare-versions "$highest" le 2.39 || {
+        [[ -n $highest ]] && dpkg --compare-versions "$highest" le "$max_glibc" || {
             echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1; }
         if readelf -Wd "$elf" | grep -E 'R(PATH|UNPATH)' | grep -Eq '(/tmp/|/workspace/|/work/|/state/|/root/)'; then
             echo "Build-only runtime search path: $elf" >&2; exit 1
@@ -41,7 +47,10 @@ helper="$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid-zipformer"
 mkdir -m700 "$tmp/home" "$tmp/runtime"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/config" XDG_DATA_HOME="$tmp/home/data" XDG_RUNTIME_DIR="$tmp/runtime"
 unset DEEPSEEK_API_KEY DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-cfg="$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
+cfg="$tmp/voxtype-hybrid/usr/share/voxtype-hybrid/examples/hybrid.toml"
+# The first Noble preview predates the relocatable example; use its original copy.
+if [[ ! -f "$cfg" && $VERSION_ID == 24.04 ]]; then cfg="$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"; fi
+test -r "$cfg"
 # The private child is not a user-facing CLI: an invalid invocation must
 # reject silently, not open a default model/microphone or expose a transcript.
 rc=0

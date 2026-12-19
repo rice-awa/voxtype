@@ -21,7 +21,7 @@
 
 还要测试**安装后的生产程序**：单独的识别器测试不能发现 Whisper 与 ONNX 在不同链接方式下的冲突。CI 在无声卡、全新临时用户目录中实际启动带公开模型的守护进程，检查独立的识别进程已经就绪、没有 Fcitx 目标时拒绝录音、退出时清掉就绪标记。设备有真实麦克风时该用例拒绝执行；它不代替桌面实测。公开 WAV 的增量识别测试现在属于 `voxtype-zipformer` 可执行文件目标。
 
-在 Ubuntu 24.04 amd64 环境（依赖见 CI）运行：
+在对应 Ubuntu 24.04 或 26.04 标准 amd64 环境（依赖见 CI）运行：
 
 ```bash
 export HYBRID_SHERPA_CACHE="$PWD/.build/sherpa"
@@ -34,11 +34,11 @@ packaging/hybrid/build-debs.sh /tmp/hybrid-debs
 (cd /tmp/hybrid-debs && sha256sum -c SHA256SUMS)
 ```
 
-上面的命令是复现说明，不表示每次推送都已通过。CI 的 `Hybrid ASR · Ubuntu 24.04 amd64` 只构建 Fork 的 `feature/hybrid-asr`，不替用户发布。GitHub Actions 日志包含完整的测试及原生入包检查结果。宿主不允许 Unix 域套接字时不能据此宣布 IPC、桌面或 Mock 网络用例通过。
+上面的命令是复现说明，不表示每次推送都已通过。CI 的 `Hybrid ASR · Ubuntu amd64` 只构建 Fork 的 `feature/hybrid-asr`，不替用户发布。GitHub Actions 日志包含完整的测试及原生入包检查结果。宿主不允许 Unix 域套接字时不能据此宣布 IPC、桌面或 Mock 网络用例通过。
 
 ## 本机验收表（未在用户桌面实测）
 
-分别在 **Kubuntu / Plasma 6 Wayland** 的 Kate、Konsole、Firefox、Chromium、VS Code、另一款 Electron 应用、Qt6 和 GTK 应用执行。记录应用版本、输入法前端、预览模式与结果；不要录制或共享私密字段。Ubuntu 24.04 的二进制构建并不等于已经跑过 Plasma 6 的整条链路。
+分别在 **Kubuntu / Plasma 6 Wayland** 的 Kate、Konsole、Firefox、Chromium、VS Code、另一款 Electron 应用、Qt6 和 GTK 应用执行。记录应用版本、输入法前端、预览模式与结果；不要录制或共享私密字段。原生 Ubuntu 构建、模拟 Ivy Bridge 指令集和 KWin 版本核对，都不等于已经跑过实体设备上的 Plasma 6 完整链路。更多细节见 [旧款 CPU 兼容性说明](hybrid-asr-ivybridge-zh.md)。
 
 1. 在两个新建的空文档 A、B 里测试：在 A 开始录一句中英混合短句，观察预编辑；松键后只能在 A 出现一次正式文本。
 2. A 录到一半切到 B；等待结果或松键。A 不应留下预编辑，B 不得收到任何字符。再试松键等结果时换窗、关闭 A 和重启 Fcitx5。

@@ -1,4 +1,4 @@
-name: Hybrid ASR · Ubuntu 24.04 amd64
+name: Hybrid ASR · Ubuntu amd64
 
 on:
   push:
@@ -16,9 +16,15 @@ jobs:
   build:
     # This is an opt-in fork build, not an upstream release or a tag publisher.
     if: github.repository == 'rice-awa/voxtype' && github.ref == 'refs/heads/feature/hybrid-asr'
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    name: Ubuntu ${{ matrix.ubuntu }} · standard amd64
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    container: ubuntu:24.04
+    timeout-minutes: 150
+    container:
+      image: ubuntu:${{ matrix.ubuntu }}
     defaults:
       run:
         shell: bash
@@ -32,11 +38,11 @@ jobs:
       CARGO_INCREMENTAL: "0"
       REQUIRE_NATIVE_IPC: "1"
     steps:
-      - name: Install Noble toolchain and native libraries
+      - name: Install matching native toolchain and libraries
         run: |
           apt-get update -q
           apt-get install -qy --no-install-recommends build-essential cmake pkg-config git curl \
-              ca-certificates dpkg-dev binutils bzip2 xz-utils unzip python3 clang libclang-dev \
+              ca-certificates dpkg-dev binutils bzip2 xz-utils unzip python3 clang libclang-dev qemu-user \
               libasound2-dev libgtk-3-dev libgtk-layer-shell-dev libfcitx5core-dev \
               libx11-dev libxi-dev libxtst-dev libssl-dev sway fonts-dejavu-core
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -91,12 +97,16 @@ jobs:
           apt-get install -qy "$RUNNER_TEMP"/hybrid-debs/*.deb
           runuser -u voxtype-test -- voxtype-hybrid --version
           python3 packaging/hybrid/smoke-daemon.py /usr/bin/voxtype-hybrid "$RUNNER_TEMP/voxtype-public-fixture/model"
+          if [[ "${{ matrix.ubuntu }}" == "26.04" ]]; then
+            python3 contrib/hybrid-model/ivybridge-smoke.py /usr/bin/qemu-x86_64 / /usr/bin/voxtype-hybrid \
+              "$RUNNER_TEMP/voxtype-public-fixture/model" "$RUNNER_TEMP/voxtype-public-fixture/0.wav"
+          fi
           runuser -u voxtype-test -- python3 contrib/hybrid-overlay/headless-smoke.py /usr/bin/voxtype-hybrid-overlay
           apt-get remove -qy voxtype-hybrid fcitx5-voxtype-hybrid
           runuser -u voxtype-test -- grep -Fx 'test-only: do not replace' /home/voxtype-test/.config/voxtype/config.toml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: voxtype-hybrid-ubuntu-24.04-amd64
+          name: voxtype-hybrid-ubuntu-${{ matrix.ubuntu }}-amd64
           path: ${{ runner.temp }}/hybrid-debs/
           if-no-files-found: error
           retention-days: 30

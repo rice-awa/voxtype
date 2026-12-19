@@ -4,17 +4,22 @@
 
 - [Fork](https://github.com/rice-awa/voxtype) · [开发分支](https://github.com/rice-awa/voxtype/tree/feature/hybrid-asr) · [发行下载](https://github.com/rice-awa/voxtype/releases) · [示例配置](../packaging/hybrid/example.toml)
 - 起点：上游 `peteonrails/voxtype:dev`，`2b5eca094089a4e02d8e496922467d1eb2e09194`。不改变上游默认识别引擎。
-- 安装目标：Ubuntu/Kubuntu **24.04，amd64（x86-64-v2 或更新的 CPU）**。需要 Wayland；**所有模式都需要 Fcitx5 插件验证输入焦点**；光标预编辑还需要应用支持 client preedit。其他发行版可从源码构建，此处不承诺二进制兼容。
+- 安装目标：Ubuntu/Kubuntu **24.04 或 26.04，标准 amd64**（x86-64-v2 或更新的 CPU，不要求 AVX2）。需要 Wayland；**所有模式都需要 Fcitx5 插件验证输入焦点**；光标预编辑还需要应用支持 client preedit。其他发行版可从源码构建，此处不承诺二进制兼容。
+
+**旧款 x86-64 CPU：** 请先看[安装与兼容性说明](hybrid-asr-ivybridge-zh.md)。
 
 ## 1. 安装，不覆盖原版
 
-下载同一发行页的两个 `.deb` 和 `SHA256SUMS`，放在一个空目录运行：
+下载与你系统匹配的两个 `.deb` 和该组 `SHA256SUMS`（26.04 文件名含 `+ubuntu26.04`；不要把 24.04 和 26.04 的包混装），放在一个空目录运行：
 
 ```bash
 sha256sum -c SHA256SUMS
 sudo apt install ./voxtype-hybrid_*_amd64.deb ./fcitx5-voxtype-hybrid_*_amd64.deb
 install -d -m 700 ~/.config/voxtype
-cp -n /usr/share/doc/voxtype-hybrid/examples/hybrid.toml ~/.config/voxtype/hybrid.toml
+example=/usr/share/voxtype-hybrid/examples/hybrid.toml
+# 首个 24.04 预览包的示例放在文档目录。
+[ -r "$example" ] || example=/usr/share/doc/voxtype-hybrid/examples/hybrid.toml
+cp -n "$example" ~/.config/voxtype/hybrid.toml
 voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model list
 voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model install
 ```

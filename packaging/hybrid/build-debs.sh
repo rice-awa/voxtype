@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build two side-by-side, non-autostarting packages in Ubuntu 24.04 amd64.
+# Build two side-by-side, non-autostarting packages in native Ubuntu amd64.
 # Requires Rust, dpkg-dev, CMake and the dependencies documented in the workflow.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -7,16 +7,20 @@ out=$(realpath -m "${1:-$repo/dist/hybrid}")
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 source /etc/os-release
-[[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && $(dpkg --print-architecture) == amd64 ]] || {
-    echo 'Use an Ubuntu 24.04 amd64 build environment; do not relabel host binaries.' >&2; exit 1; }
+[[ $(dpkg --print-architecture) == amd64 ]] || { echo 'Standard amd64 is required; do not use amd64v3.' >&2; exit 1; }
+case "$ID:$VERSION_ID" in
+    ubuntu:24.04) default_version=1.3.2+hybrid0.1.0-1 ;;
+    ubuntu:26.04) default_version=1.3.2+hybrid0.1.0-1+ubuntu26.04 ;;
+    *) echo 'Use native Ubuntu 24.04 or 26.04 amd64; never relabel another system.' >&2; exit 1 ;;
+esac
 mkdir -p "$out"
-pkgversion=${HYBRID_DEB_VERSION:-1.3.2+hybrid0.1.0-1}
+pkgversion=${HYBRID_DEB_VERSION:-$default_version}
 dpkg --validate-version "$pkgversion"
 : "${SOURCE_DATE_EPOCH:=$(git -C "$repo" log -1 --format=%ct)}"
 export SOURCE_DATE_EPOCH
 # Use the upstream conservative x86-64-v2 toolchain rather than -march=native.
 export RUSTFLAGS="-C target-cpu=x86-64-v2"
-export CFLAGS="-march=x86-64-v2" CXXFLAGS="-march=x86-64-v2"
+export CFLAGS="-march=x86-64-v2 -mtune=generic" CXXFLAGS="-march=x86-64-v2 -mtune=generic"
 export CMAKE_TOOLCHAIN_FILE="$repo/cmake/x86-64-v2-toolchain.cmake"
 export VOXTYPE_VARIANT=baseline
 # Inspect the real symbol table before stripping the packaged copy.
@@ -60,13 +64,19 @@ install -Dm755 "$daemon" "$core/usr/bin/voxtype-hybrid"
 install -Dm755 "$worker" "$core/usr/bin/voxtype-hybrid-zipformer"
 strip --strip-unneeded "$core/usr/bin/voxtype-hybrid" "$core/usr/bin/voxtype-hybrid-zipformer"
 install -Dm644 packaging/hybrid/voxtype-hybrid.service "$core/usr/lib/systemd/user/voxtype-hybrid.service"
+# Ubuntu's minimized rootfs may exclude all of /usr/share/doc. The usable
+# example is program data there too; retain the historical documentation copy.
+install -Dm644 packaging/hybrid/example.toml "$core/usr/share/voxtype-hybrid/examples/hybrid.toml"
 install -Dm644 packaging/hybrid/example.toml "$core/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
 install -Dm644 docs/hybrid-asr-zh.md "$core/usr/share/doc/voxtype-hybrid/README.zh-CN.md"
+ln -s README.zh-CN.md "$core/usr/share/doc/voxtype-hybrid/hybrid-asr-zh.md"
+install -Dm644 docs/hybrid-asr-ivybridge-zh.md "$core/usr/share/doc/voxtype-hybrid/hybrid-asr-ivybridge-zh.md"
 install -Dm644 docs/hybrid-asr-test-zh.md "$core/usr/share/doc/voxtype-hybrid/hybrid-asr-test-zh.md"
 install -Dm644 THIRD_PARTY.md "$core/usr/share/doc/voxtype-hybrid/THIRD_PARTY.md"
 {
     printf 'git_commit=%s\n' "$(git -C "$repo" rev-parse HEAD)"
-    printf 'target_os=%s\n' "$PRETTY_NAME"
+    printf 'target_os=%s\ntarget_codename=%s\ndpkg_arch=%s\nrust_target_cpu=x86-64-v2\n' "$PRETTY_NAME" "$VERSION_CODENAME" "$(dpkg --print-architecture)"
+    "${CXX:-c++}" --version | head -n 1
     rustc --version
     dpkg-query -W -f='${binary:Package}=${Version}\n' libc6 libgtk-3-dev libgtk-layer-shell-dev libfcitx5core-dev
 } > "$core/usr/share/doc/voxtype-hybrid/BUILD-INFO"
