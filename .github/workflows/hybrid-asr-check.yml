@@ -73,24 +73,32 @@ jobs:
           fi
           cargo fmt --all --check
           cargo clippy --locked --all-targets --package voxtype --features hybrid-asr --no-deps
-          # The pre-existing meetings jail test needs working user/mount/PID
-          # namespaces. Hosted container security policy can block those even
-          # with bwrap installed. Use the cargo test actor's UID and require
-          # a fresh user namespace even when the enclosing container uses UID 0.
-          # Do not escalate or loosen policy.
-          if reason=$(LC_ALL=C timeout 10s bwrap --unshare-all --unshare-user --share-net \
-              --die-with-parent --new-session --clearenv --ro-bind /usr /usr \
-              --ro-bind /lib64 /lib64 --ro-bind /lib /lib --proc /proc --dev /dev \
-              /usr/bin/true 2>&1); then
-            cargo test --locked --package voxtype --features hybrid-asr
-          elif grep -Eqi 'No permissions to (creat|unshar).*namespace|((creat|unshar).*namespace|make / slave).*(Operation not permitted|Permission denied)' <<<"$reason"; then
-            printf '::warning::Skipping only the pre-existing Codex jail test because the namespace probe failed: %s\n' "${reason:-no output (startup rejected or timed out)}"
-            cargo test --locked --package voxtype --features hybrid-asr -- \
-              --skip meeting::assistant::tests::codex_runs_in_a_jail_that_hides_home
-          else
-            printf 'Unexpected bwrap probe failure; will not skip any tests: %s\n' "${reason:-no output}" >&2
-            cargo test --locked --package voxtype --features hybrid-asr
+          # The stock meeting jail requires unprivileged namespaces. Never
+          # add a capability or reconfigure the host to make its test pass.
+          probe=(bwrap --unshare-all --unshare-user --share-net --die-with-parent --new-session
+                 --clearenv --ro-bind /usr /usr --ro-bind /lib64 /lib64 --ro-bind /lib /lib
+                 --proc /proc --dev /dev --chdir / /usr/bin/true)
+          drop=()
+          if (( EUID == 0 )); then
+            drop=(setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs)
           fi
+          policy_denied() {
+            grep -Eqi 'No permissions to (creat|unshar).*namespace|((creat|unshar).*namespace|make / slave).*(Operation not permitted|Permission denied)' <<<"$1"
+          }
+          filters=()
+          if reason=$(LC_ALL=C timeout 10s "${drop[@]}" "${probe[@]}" 2>&1); then
+            : # The explicit unprivileged probe succeeded; run everything.
+          elif ! policy_denied "$reason"; then
+            printf 'Unexpected bwrap probe result; no tests skipped: %s\n' "${reason:-no output}" >&2
+          elif (( EUID == 0 )) && actor=$(LC_ALL=C timeout 10s "${probe[@]}" 2>&1); then
+            : # Enclosing CI actor can still run the actual test.
+          elif (( EUID == 0 )) && ! policy_denied "$actor"; then
+            printf 'Unexpected runner probe result; no tests skipped: %s\n' "${actor:-no output}" >&2
+          else
+            printf '::warning::Only the stock Codex jail test is skipped: %s\n' "$reason"
+            filters=(-- --exact --skip meeting::assistant::tests::codex_runs_in_a_jail_that_hides_home)
+          fi
+          cargo test --locked --package voxtype --features hybrid-asr "${filters[@]}"
       - name: Decode a public bilingual-model fixture (never record a microphone)
         run: |
           set -euo pipefail
