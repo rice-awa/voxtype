@@ -96,24 +96,37 @@ impl Worker {
     pub async fn load(dir: PathBuf, threads: usize) -> Result<Self> {
         let (tx, rx) = sync_channel::<Job>(1);
         let (ready, loaded) = oneshot::channel();
-        std::thread::Builder::new().name("voxtype-zipformer".into()).spawn(move || {
-            let model=match LocalRecognizer::load(&dir,threads){
-                Ok(model)=>model,
-                Err(e)=>{let _=ready.send(Err(anyhow!("local online model unavailable ({e}); run: voxtype hybrid-model install"))); return;}
+        let work = move || {
+            let model = match LocalRecognizer::load(&dir, threads) {
+                Ok(model) => model,
+                Err(e) => {
+                    let _=ready.send(Err(anyhow!("local online model unavailable ({e}); run: voxtype hybrid-model install (package: voxtype-hybrid hybrid-model install)")));
+                    return;
+                }
             };
-            if ready.send(Ok(())).is_err(){return;}
-            for job in rx {
-                let decode = || -> Result<Option<String>> {
-                    let mut stream=model.session()?; let mut offset=0;
-                    loop {match job.feed.next(offset){
-                        Read::Chunk(v)=>{offset+=v.len();if let Some(p)=stream.accept(&v)?{let _=job.events.send(Event::Partial(job.id,p));}},
-                        Read::End=>return Ok(Some(stream.finish()?)),
-                        Read::Cancelled=>return Ok(None),
-                    }}
-                };
-                let _=job.events.send(Event::LocalFinal(job.id,decode().unwrap_or(None)));
+            if ready.send(Ok(())).is_err() {
+                return;
             }
-        })?;
+            for job in rx {
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    decode_job(&model, &job)
+                })) {
+                    Ok(result) => {
+                        let _ = job
+                            .events
+                            .send(Event::LocalFinal(job.id, result.unwrap_or(None)));
+                    }
+                    Err(_) => {
+                        let _ = job.events.send(Event::LocalFinal(job.id, None));
+                        // Never reuse a native recognizer after a Rust unwind.
+                        break;
+                    }
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .name("voxtype-zipformer".into())
+            .spawn(work)?;
         loaded.await.context("local worker exited")??;
         Ok(Self(tx))
     }
@@ -123,6 +136,23 @@ impl Worker {
             .map_err(|_| anyhow!("local worker is busy"))
     }
 }
+fn decode_job(model: &LocalRecognizer, job: &Job) -> Result<Option<String>> {
+    let mut stream = model.session()?;
+    let mut offset = 0;
+    loop {
+        match job.feed.next(offset) {
+            Read::Chunk(v) => {
+                offset += v.len();
+                if let Some(preview) = stream.accept(&v)? {
+                    let _ = job.events.send(Event::Partial(job.id, preview));
+                }
+            }
+            Read::End => return Ok(Some(stream.finish()?)),
+            Read::Cancelled => return Ok(None),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

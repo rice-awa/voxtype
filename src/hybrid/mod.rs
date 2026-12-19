@@ -80,6 +80,7 @@ struct Session {
     preview: Box<dyn Surface>,
     capture: Option<Box<dyn AudioCapture>>,
     start: Instant,
+    drain_deadline: Option<Instant>,
     local: Option<Option<String>>,
     remote: Option<Option<String>>,
     rpc: Option<JoinHandle<()>>,
@@ -389,6 +390,13 @@ async fn drive<I: Inputs, B: Backends, S: FnMut(&str), P: FnOnce(), C: FnMut() -
                             continue;
                         }
                         let all = Arc::new(raw?);
+                        // A dead decoder must not leave private text on screen indefinitely.
+                        // Scale with the complete capture, not a fixed 120s truncation.
+                        let seconds = all.len() as u64 / 16_000;
+                        let local_budget = Duration::from_secs(30 + 4 * seconds);
+                        let network_budget =
+                            Duration::from_millis(h.cloud.timeout_ms.min(120_000) + 500);
+                        s.drain_deadline = Some(Instant::now() + local_budget.max(network_budget));
                         s.feed.release(all.clone());
                         s.preview.wait().await;
                         (state.0)("transcribing");
@@ -417,6 +425,8 @@ async fn drive<I: Inputs, B: Backends, S: FnMut(&str), P: FnOnce(), C: FnMut() -
                 if let Some(s) = session.as_mut() {
                     if (s.capture.is_some()
                         && s.start.elapsed() >= Duration::from_secs(h.max_recording_secs))
+                        || s.drain_deadline
+                            .is_some_and(|limit| Instant::now() >= limit)
                         || s.preview.check().await.is_err()
                     {
                         let mut s = session.take().unwrap();
@@ -444,7 +454,15 @@ async fn drive<I: Inputs, B: Backends, S: FnMut(&str), P: FnOnce(), C: FnMut() -
             }
             Control::Local(Event::LocalFinal(id, v)) => {
                 if let Some(s) = session.as_mut().filter(|s| s.id == id) {
-                    s.local = Some(v);
+                    if v.is_none() && s.capture.is_some() {
+                        // Failed to initialize/decode the live local stream: do not
+                        // silently continue as a cloud-only audio recorder.
+                        let mut s = session.take().unwrap();
+                        s.cancel().await;
+                        (state.0)("idle");
+                    } else {
+                        s.local = Some(v);
+                    }
                 }
             }
             Control::Remote(id, v) => {
@@ -523,6 +541,7 @@ async fn begin(
         preview: Box::new(preview),
         capture: Some(Box::new(cap)),
         start: Instant::now(),
+        drain_deadline: None,
         local: None,
         remote: None,
         rpc: None,

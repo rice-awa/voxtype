@@ -93,6 +93,7 @@ impl Backends for Rig {
             preview: Box::new(Screen(self.counts.clone())),
             capture: Some(Box::new(cap)),
             start: Instant::now(),
+            drain_deadline: None,
             local: None,
             remote: None,
             rpc: None,
@@ -155,6 +156,14 @@ async fn real_loop_cancels_and_rejects_stale_finals_before_single_raw_fallback()
             until(&mut changes, "idle").await;
             assert!(counts.uploads.lock().unwrap().is_empty());
             assert_eq!(counts.starts.load(SeqCst), 1);
+            // A broken local decoder never silently changes this recording
+            // into a remote-only one.
+            cmd.send(Control::Start(false)).unwrap();
+            let (broken, broken_tx) = events.recv().await.unwrap();
+            until(&mut changes, "recording").await;
+            broken_tx.send(Event::LocalFinal(broken, None)).unwrap();
+            until(&mut changes, "idle").await;
+            assert!(counts.uploads.lock().unwrap().is_empty());
 
             cmd.send(Control::Start(false)).unwrap();
             let (waiting, _) = events.recv().await.unwrap();
@@ -206,8 +215,8 @@ async fn real_loop_cancels_and_rejects_stale_finals_before_single_raw_fallback()
         let (result, ()) = tokio::join!(driver, script);
         result.unwrap();
         assert_eq!(*counts.uploads.lock().unwrap(), vec![raw(); 3]);
-        assert_eq!(counts.starts.load(SeqCst), 4);
-        assert_eq!(counts.stops.load(SeqCst), 4);
+        assert_eq!(counts.starts.load(SeqCst), 5);
+        assert_eq!(counts.stops.load(SeqCst), 5);
         assert_eq!(*counts.partials.lock().unwrap(), vec!["中文"]);
         assert_eq!(*counts.commits.lock().unwrap(), vec!["中文 test"]);
     })
