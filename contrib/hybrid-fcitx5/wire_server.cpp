@@ -28,5 +28,5 @@ int main(int argc, char **argv) {
             instance.eventLoop().exit(); return false;
         });
     instance.eventLoop().exec();
-    return field.committed == std::vector<std::string>{u8"中a"} ? 0 : 1;
+    return field.committed == std::vector<std::string>{"中a"} ? 0 : 1;
 }
