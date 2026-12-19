@@ -34,13 +34,19 @@ for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
     done < <(find "$stage/usr" \( -name '*.so' -o -path '*/bin/*' \) -type f -print0)
 done
 bin="$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid"
-[[ -x "$bin" && -x "$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid-overlay" ]]
+helper="$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid-zipformer"
+[[ -x "$bin" && -x "$helper" && -x "$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid-overlay" ]]
 [[ -f "$tmp/fcitx5-voxtype-hybrid/usr/lib/x86_64-linux-gnu/fcitx5/libvoxtypehybrid.so" ]]
 [[ -f "$tmp/fcitx5-voxtype-hybrid/usr/share/fcitx5/addon/voxtypehybrid.conf" ]]
 mkdir -m700 "$tmp/home" "$tmp/runtime"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/config" XDG_DATA_HOME="$tmp/home/data" XDG_RUNTIME_DIR="$tmp/runtime"
 unset DEEPSEEK_API_KEY DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 cfg="$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
+# The private child is not a user-facing CLI: an invalid invocation must
+# reject silently, not open a default model/microphone or expose a transcript.
+rc=0
+"$helper" </dev/null >"$tmp/empty-helper-out" 2>"$tmp/empty-helper-err" || rc=$?
+[[ $rc == 1 && ! -s "$tmp/empty-helper-out" && ! -s "$tmp/empty-helper-err" ]]
 "$bin" --version
 "$bin" --config "$cfg" hybrid-model list
 "$bin" --config "$cfg" preview status
@@ -64,7 +70,8 @@ if (( EUID == 0 )); then
         dpkg --root="$stage" --log=/dev/null --unpack "$addon" "$core"
     done
     dpkg --root="$stage" --log=/dev/null --remove voxtype-hybrid fcitx5-voxtype-hybrid
-    [[ ! -e "$stage/usr/bin/voxtype-hybrid" && ! -e "$stage/usr/lib/x86_64-linux-gnu/fcitx5/libvoxtypehybrid.so" ]]
+    [[ ! -e "$stage/usr/bin/voxtype-hybrid" && ! -e "$stage/usr/bin/voxtype-hybrid-zipformer" &&
+       ! -e "$stage/usr/bin/voxtype-hybrid-overlay" && ! -e "$stage/usr/lib/x86_64-linux-gnu/fcitx5/libvoxtypehybrid.so" ]]
     grep -Fxq 'original executable' "$stage/usr/bin/voxtype"
     grep -Fxq 'original config' "$stage/home/test/.config/voxtype/config.toml"
 fi

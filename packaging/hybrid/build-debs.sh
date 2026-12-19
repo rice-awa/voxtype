@@ -28,12 +28,19 @@ export SHERPA_ONNX_LIB_DIR="$HYBRID_SHERPA_CACHE/asr-lib"
 unset SHERPA_ONNX_ARCHIVE_DIR
 cd "$repo"
 bash contrib/hybrid-model/prepare-runtime.sh "$HYBRID_SHERPA_CACHE"
-cargo build --locked --release --package voxtype --bin voxtype --features hybrid-asr
-nm --defined-only "$CARGO_TARGET_DIR/release/voxtype" > "$scratch/executable-symbols"
-grep -Eq '[[:space:]]SherpaOnnxDecodeOnlineStream$' "$scratch/executable-symbols" || {
-    echo 'ASR implementation missing or binary already stripped.' >&2; exit 1; }
-if grep -Eiq 'espeak|piper_phonem' "$scratch/executable-symbols"; then
-    echo 'Unneeded text-to-speech code linked; refusing to distribute.' >&2; exit 1
+cargo build --locked --release --package voxtype --features hybrid-asr --bin voxtype --bin voxtype-zipformer
+daemon="$CARGO_TARGET_DIR/release/voxtype"
+worker="$CARGO_TARGET_DIR/release/voxtype-zipformer"
+nm --defined-only "$daemon" > "$scratch/daemon-symbols"
+nm --defined-only "$worker" > "$scratch/worker-symbols"
+grep -Eq '[[:space:]]main$' "$scratch/daemon-symbols" || { echo 'Cannot inspect stripped daemon' >&2; exit 1; }
+if grep -Eq '[[:space:]]SherpaOnnx(CreateOnlineRecognizer|DecodeOnlineStream)$' "$scratch/daemon-symbols"; then
+    echo 'ASR native runtime linked into Whisper daemon; refusing to distribute.' >&2; exit 1
+fi
+grep -Eq '[[:space:]]SherpaOnnxDecodeOnlineStream$' "$scratch/worker-symbols" || {
+    echo 'ASR worker implementation missing or binary already stripped.' >&2; exit 1; }
+if grep -Eiq 'espeak|piper_phonem|[[:space:]]whisper_init' "$scratch/worker-symbols"; then
+    echo 'Unwanted Whisper or TTS code linked into the ASR worker.' >&2; exit 1
 fi
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 core="$scratch/voxtype-hybrid"
@@ -49,8 +56,9 @@ for component in overlay fcitx5; do
     DESTDIR="$stage" cmake --install "$dir" --strip
 done
 
-install -Dm755 "$CARGO_TARGET_DIR/release/voxtype" "$core/usr/bin/voxtype-hybrid"
-strip --strip-unneeded "$core/usr/bin/voxtype-hybrid"
+install -Dm755 "$daemon" "$core/usr/bin/voxtype-hybrid"
+install -Dm755 "$worker" "$core/usr/bin/voxtype-hybrid-zipformer"
+strip --strip-unneeded "$core/usr/bin/voxtype-hybrid" "$core/usr/bin/voxtype-hybrid-zipformer"
 install -Dm644 packaging/hybrid/voxtype-hybrid.service "$core/usr/lib/systemd/user/voxtype-hybrid.service"
 install -Dm644 packaging/hybrid/example.toml "$core/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
 install -Dm644 docs/hybrid-asr-zh.md "$core/usr/share/doc/voxtype-hybrid/README.zh-CN.md"
@@ -73,7 +81,7 @@ for pkg in voxtype-hybrid fcitx5-voxtype-hybrid; do
     install -Dm644 LICENSE "$stage/usr/share/doc/$pkg/copyright"
     mkdir -p "$stage/DEBIAN"
     if [[ $pkg == voxtype-hybrid ]]; then
-        bins=("$stage/usr/bin/voxtype-hybrid" "$stage/usr/bin/voxtype-hybrid-overlay")
+        bins=("$stage/usr/bin/voxtype-hybrid" "$stage/usr/bin/voxtype-hybrid-zipformer" "$stage/usr/bin/voxtype-hybrid-overlay")
         description='Offline streaming dictation with opt-in DeepSeek ASR and a Wayland preview'
         depends_extra="ca-certificates, fcitx5-voxtype-hybrid (= $pkgversion)"
     else

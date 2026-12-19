@@ -72,6 +72,8 @@ chmod 600 ~/.config/voxtype/hybrid.env
 
 ## 开发与验证
 
+为什么识别器分成两个进程：原版 Whisper 和 sherpa/ONNX 的 C++ 运行库不应混进同一个地址空间。安装包通过私有管道让 `voxtype-hybrid-zipformer` 负责本地模型，守护进程继续管理录音；不是额外录一次，也不需要 Python 服务。
+
 为什么字幕用 GTK3：上游 OSD 传的是音量帧，不是私密转录通道。本版不把文字加到该广播；独立进程显示字幕，用系统自带的 GTK3 + gtk-layer-shell。Ubuntu 24.04 仓库提供 gtk-layer-shell 0.8.2，没有 GTK4 layer-shell 开发包；该发行版的 LayerShellQt 依赖 Qt5，并非 Qt6。
 
 Ubuntu 24.04 amd64 的依赖和步骤见 [只读权限的构建工作流](../.github/workflows/hybrid-asr-check.yml)。主命令是 `packaging/hybrid/build-debs.sh /绝对路径/输出目录`。它构建真正启用 `hybrid-asr` 的二进制及两个原生组件，运行 CTest，计算运行库依赖，检查 ABI，测试包内 CLI，写出 `SHA256SUMS`。这项工作流不推标签或发布 Release。不带 `--features hybrid-asr` 的上游构建不拉入 sherpa-onnx。
