@@ -25,6 +25,9 @@ for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
         highest=$(objdump -T "$elf" | sed -nE 's/.*\(GLIBC_([0-9.]+)\).*/\1/p' | sort -Vu | tail -1)
         [[ -n $highest ]] && dpkg --compare-versions "$highest" le 2.39 || {
             echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1; }
+        if readelf -Wd "$elf" | grep -E 'R(PATH|UNPATH)' | grep -Eq '(/tmp/|/workspace/|/work/|/state/|/root/)'; then
+            echo "Build-only runtime search path: $elf" >&2; exit 1
+        fi
         libraries=$(ldd "$elf") || { echo "Cannot inspect dynamic dependencies: $elf" >&2; exit 1; }
         if grep -Fq 'not found' <<<"$libraries"; then echo "Unresolved dependency: $elf" >&2; exit 1; fi
         printf '%s: highest GLIBC_%s\n' "$(basename "$elf")" "$highest"
@@ -41,4 +44,28 @@ cfg="$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
 "$bin" --version
 "$bin" --config "$cfg" hybrid-model list
 "$bin" --config "$cfg" preview status
+mkdir -p "$XDG_CONFIG_HOME/voxtype"
+cp "$cfg" "$XDG_CONFIG_HOME/voxtype/hybrid.toml"
+printf '# original config must remain unchanged\n' > "$XDG_CONFIG_HOME/voxtype/config.toml"
+"$bin" preview set overlay
+[[ $("$bin" preview status) == overlay ]]
+grep -Fxq '# original config must remain unchanged' "$XDG_CONFIG_HOME/voxtype/config.toml"
+[[ ! -e "$XDG_CONFIG_HOME/voxtype/config.toml.preview-mode" ]]
+test -s "$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/licenses/NOTICE-SHERPA-DEPENDENCIES.txt"
+if (( EUID == 0 )); then
+    # Use an empty throwaway dpkg database; never install to the build host.
+    # This checks file ownership/collisions and reinstalls, not dependency setup.
+    stage="$tmp/package-root"
+    mkdir -p "$stage"/var/lib/dpkg/{updates,info,parts,triggers} "$stage/home/test/.config/voxtype" "$stage/usr/bin"
+    touch "$stage"/var/lib/dpkg/{available,status}
+    printf 'original executable\n' > "$stage/usr/bin/voxtype"
+    printf 'original config\n' > "$stage/home/test/.config/voxtype/config.toml"
+    for install in first reinstall; do
+        dpkg --root="$stage" --log=/dev/null --unpack "$addon" "$core"
+    done
+    dpkg --root="$stage" --log=/dev/null --remove voxtype-hybrid fcitx5-voxtype-hybrid
+    [[ ! -e "$stage/usr/bin/voxtype-hybrid" && ! -e "$stage/usr/lib/x86_64-linux-gnu/fcitx5/libvoxtypehybrid.so" ]]
+    grep -Fxq 'original executable' "$stage/usr/bin/voxtype"
+    grep -Fxq 'original config' "$stage/home/test/.config/voxtype/config.toml"
+fi
 printf '%s\n' 'Debian packages: metadata, files, glibc floor and offline CLI passed.'

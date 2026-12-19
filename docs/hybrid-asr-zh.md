@@ -4,7 +4,7 @@
 
 - [Fork](https://github.com/rice-awa/voxtype) · [开发分支](https://github.com/rice-awa/voxtype/tree/feature/hybrid-asr) · [发行下载](https://github.com/rice-awa/voxtype/releases) · [示例配置](../packaging/hybrid/example.toml)
 - 起点：上游 `peteonrails/voxtype:dev`，`2b5eca094089a4e02d8e496922467d1eb2e09194`。不改变上游默认识别引擎。
-- 安装目标：Ubuntu/Kubuntu **24.04，amd64**。需要 Wayland；**所有模式都需要 Fcitx5 插件验证输入焦点**；光标预编辑还需要应用支持 client preedit。其他发行版可从源码构建，此处不承诺二进制兼容。
+- 安装目标：Ubuntu/Kubuntu **24.04，amd64（x86-64-v2 或更新的 CPU）**。需要 Wayland；**所有模式都需要 Fcitx5 插件验证输入焦点**；光标预编辑还需要应用支持 client preedit。其他发行版可从源码构建，此处不承诺二进制兼容。
 
 ## 1. 安装，不覆盖原版
 
@@ -21,7 +21,7 @@ voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model install
 
 模型约 **189 MiB**（4 个文件），不在安装包内。首次下载需要网络；下载器检查大小和 SHA-256，已经校验的文件不必重复下载；强制重新获取用 `hybrid-model install --force`。模型安装后，本地模式无需联网。不要使用仅支持离线整句识别的模型替换在线模型。
 
-本包的命令叫 `voxtype-hybrid`，上游源码构建出来的同一个程序叫 `voxtype`。它们能同时安装，但**不能同时运行两个守护进程**。安装不会启用服务、改快捷键、下载模型或替换原有 `~/.config/voxtype/config.toml`。示例使用独立的 `hybrid.toml`；已有热键和音频配置可以手工合入，不要整份覆盖。升级时用同样的 `apt install ./两个新包`；新版示例在 `/usr/share/doc`，不会覆盖个人修改。
+本包的命令叫 `voxtype-hybrid`，上游源码构建出来的同一个程序叫 `voxtype`。它们能同时安装，但**不能同时运行两个守护进程**。安装不会启用服务、改快捷键、下载模型或替换原有 `~/.config/voxtype/config.toml`。已安装的 `voxtype-hybrid` 默认读取独立的 `~/.config/voxtype/hybrid.toml`，不会把录音命令发给上游守护进程；已有热键和音频配置可以手工合入，不要整份覆盖。升级时用同样的 `apt install ./两个新包`；新版示例在 `/usr/share/doc`，不会覆盖个人修改。
 
 ## 2. 第一次试录
 
@@ -68,7 +68,7 @@ chmod 600 ~/.config/voxtype/hybrid.env
 - **有字幕但文字没落进编辑器**：确认 Fcitx5 对这款应用生效、插件与主程序版本相同，录音到定稿期间不要切窗口。Firefox、Chromium/Electron、Qt 和 GTK 可以使用不同的输入法前端；不要用模拟退格或全局粘贴绕过焦点检查。
 - **悬浮窗没出现**：运行 `echo "$XDG_SESSION_TYPE"`，应为 `wayland`。需要 compositor 支持 `zwlr_layer_shell_v1`；本程序不会退回到一个能抢焦点的普通 X11 窗口。
 - **日志**：`journalctl --user -u voxtype-hybrid.service -b`。分享前检查并遮掉个人路径、窗口名或服务凭据；不要开启详细日志录入真实隐私语音。
-- **恢复原版**：`systemctl --user disable --now voxtype-hybrid.service`，恢复原快捷键，按原来的状态启动 `voxtype.service`。只想停用此功能时，也可在配置里设 `[hybrid] enabled = false`。不需要就 `sudo apt remove voxtype-hybrid fcitx5-voxtype-hybrid`；模型、环境文件、个人配置不自动删除，不要删除整个 Voxtype 目录。
+- **恢复原版**：`systemctl --user disable --now voxtype-hybrid.service`，恢复原快捷键，按原来的状态启动 `voxtype.service`。`voxtype-hybrid` 只在独立配置明确启用 Hybrid 时运行；要重新用旧引擎，启动原版 `voxtype`，不必改回上游配置。不需要就 `sudo apt remove voxtype-hybrid fcitx5-voxtype-hybrid`；模型、环境文件、个人配置不自动删除，不要删除整个 Voxtype 目录。
 
 ## 开发与验证
 
