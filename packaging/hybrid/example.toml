@@ -4,6 +4,7 @@
 enabled = true
 threads = 4
 update_interval_ms = 80
+max_recording_secs = 900  # safety cutoff cancels, never uploads automatically
 # model_dir = "/absolute/path/to/the/verified/model"
 
 [hybrid.cloud]

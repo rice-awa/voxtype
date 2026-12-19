@@ -21,7 +21,7 @@ voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model install
 
 模型约 **189 MiB**（4 个文件），不在安装包内。首次下载需要网络；下载器检查大小和 SHA-256，已经校验的文件不必重复下载；强制重新获取用 `hybrid-model install --force`。模型安装后，本地模式无需联网。不要使用仅支持离线整句识别的模型替换在线模型。
 
-本包的命令叫 `voxtype-hybrid`，上游源码构建出来的同一个程序叫 `voxtype`。它们能同时安装，但**不能同时运行两个守护进程**。安装不会启用服务、改快捷键、下载模型或替换原有 `~/.config/voxtype/config.toml`。已安装的 `voxtype-hybrid` 默认读取独立的 `~/.config/voxtype/hybrid.toml`，不会把录音命令发给上游守护进程；已有热键和音频配置可以手工合入，不要整份覆盖。升级时用同样的 `apt install ./两个新包`；新版示例在 `/usr/share/doc`，不会覆盖个人修改。
+本包的命令叫 `voxtype-hybrid`，上游源码构建出来的同一个程序叫 `voxtype`。它们能同时安装，但**不能同时运行两个守护进程**。本包不会启用 Voxtype 用户服务、改快捷键、下载模型或替换原有 `~/.config/voxtype/config.toml`。已安装的 `voxtype-hybrid` 默认读取独立的 `~/.config/voxtype/hybrid.toml`，不会把录音命令发给上游守护进程；已有热键和音频配置可以手工合入，不要整份覆盖。升级时用同样的 `apt install ./两个新包`；新版示例在 `/usr/share/doc`，不会覆盖个人修改。
 
 ## 2. 第一次试录
 
@@ -50,7 +50,7 @@ voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" preview status
 
 ## 4. 自愿开启 DeepSeek
 
-编辑 `~/.config/voxtype/hybrid.toml`，把 **`[hybrid.cloud]`** 内的 `enabled` 改成 `true`。这意味着**每次完成录音时整段语音会发送给 DeepSeek**；长录音会拆分成多个受限的请求。可能产生费用，不会对同一段自动重试。只改这一项，不要把密钥粘到 TOML、终端命令、日志或工单里。
+编辑 `~/.config/voxtype/hybrid.toml`，把 **`[hybrid.cloud]`** 内的 `enabled` 改成 `true`。这意味着**每次完成录音时整段语音会发送给 DeepSeek**；长录音在较安静的位置依次切分，每段不超过 115 秒；任一段失败就采用整段本地结果，不把远端半句乱拼到本地正文。可能产生费用，不会对同一段自动重试。只改这一项，不要把密钥粘到 TOML、终端命令、日志或工单里。
 
 systemd 用户服务可读私有环境文件：
 
@@ -60,11 +60,11 @@ chmod 600 ~/.config/voxtype/hybrid.env
 "${EDITOR:-nano}" ~/.config/voxtype/hybrid.env
 ```
 
-在编辑器中只写一行 `DEEPSEEK_API_KEY=你的密钥` 并保存，然后执行 `systemctl --user restart voxtype-hybrid.service`。原来已经打开的 systemd 用户服务不会继承某个终端里临时 `export` 的变量。小于 100 毫秒的短按或纯数字静音直接丢弃，不上传也不提交。缺少密钥、返回空结果、限流、断网或超时均应回退；示例超时为 5 秒。关闭上传只需改回 `enabled = false` 并重启。模型下载与云识别是分开的：下载模型不会上传音频。
+在编辑器中只写一行 `DEEPSEEK_API_KEY=你的密钥` 并保存，然后执行 `systemctl --user restart voxtype-hybrid.service`。原来已经打开的 systemd 用户服务不会继承某个终端里临时 `export` 的变量。小于 100 毫秒的短按或纯数字静音直接丢弃，不上传也不提交。缺少密钥、返回空结果、限流、断网或超时均应回退；示例的 5 秒是**整次**云识别的总超时，不是每段各等 5 秒。单次录音默认有 15 分钟内存保护上限，触及上限会取消整次录音而非自动上传；很长的口述请分次完成。关闭上传只需改回 `enabled = false` 并重启。模型下载与云识别是分开的：下载模型不会上传音频。
 
 ## 5. 排错与回退
 
-- **没有本地文字**：运行 `hybrid-model list` 检查模型；查麦克风、快捷键和用户服务。不要一开始就启用云端。先在 Kate 新建普通文本文件，不要用密码栏测试。
+- **没有本地文字**：运行 `hybrid-model list` 检查模型；查麦克风、快捷键和用户服务。不要一开始就启用云端。先在 Kate 新建普通文本文件，不要用密码栏测试。如果自定义了 `model_dir`，请选本人拥有、不可被其他用户写入、路径上没有软链接的目录。
 - **有字幕但文字没落进编辑器**：确认 Fcitx5 对这款应用生效、插件与主程序版本相同，录音到定稿期间不要切窗口。Firefox、Chromium/Electron、Qt 和 GTK 可以使用不同的输入法前端；不要用模拟退格或全局粘贴绕过焦点检查。
 - **悬浮窗没出现**：运行 `echo "$XDG_SESSION_TYPE"`，应为 `wayland`。需要 compositor 支持 `zwlr_layer_shell_v1`；本程序不会退回到一个能抢焦点的普通 X11 窗口。
 - **日志**：`journalctl --user -u voxtype-hybrid.service -b`。分享前检查并遮掉个人路径、窗口名或服务凭据；不要开启详细日志录入真实隐私语音。
