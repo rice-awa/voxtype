@@ -17,6 +17,12 @@ mode = "auto" # auto | fcitx5 | overlay | none
 bottom_margin = 72
 max_width = 680
 font_size = 17
+position = "bottom-center"
+theme = "auto"
+max_lines = 3
+opacity = 0.92
+waveform = true
+animations = true
 
 # KDE global command shortcuts normally support toggle, not separate release.
 # Existing users of Voxtype's built-in press/release hotkey may copy their

@@ -25,7 +25,8 @@ for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
         highest=$(objdump -T "$elf" | sed -nE 's/.*\(GLIBC_([0-9.]+)\).*/\1/p' | sort -Vu | tail -1)
         [[ -n $highest ]] && dpkg --compare-versions "$highest" le 2.39 || {
             echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1; }
-        if ldd "$elf" | grep -F 'not found'; then echo "Unresolved dependency: $elf" >&2; exit 1; fi
+        libraries=$(ldd "$elf") || { echo "Cannot inspect dynamic dependencies: $elf" >&2; exit 1; }
+        if grep -Fq 'not found' <<<"$libraries"; then echo "Unresolved dependency: $elf" >&2; exit 1; fi
         printf '%s: highest GLIBC_%s\n' "$(basename "$elf")" "$highest"
     done < <(find "$stage/usr" \( -name '*.so' -o -path '*/bin/*' \) -type f -print0)
 done

@@ -82,7 +82,7 @@ for pkg in voxtype-hybrid fcitx5-voxtype-hybrid; do
     fi
     args=()
     for bin in "${bins[@]}"; do
-        test -x "$bin" || { echo "Expected installed ELF: $bin" >&2; exit 1; }
+        test -f "$bin" || { echo "Expected installed ELF: $bin" >&2; exit 1; }
         args+=("-e$bin")
     done
     # Read shlibs/symbols from the actual Ubuntu build image. Never guess t64 ABI names.

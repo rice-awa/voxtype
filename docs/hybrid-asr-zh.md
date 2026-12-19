@@ -60,7 +60,7 @@ chmod 600 ~/.config/voxtype/hybrid.env
 "${EDITOR:-nano}" ~/.config/voxtype/hybrid.env
 ```
 
-在编辑器中只写一行 `DEEPSEEK_API_KEY=你的密钥` 并保存，然后执行 `systemctl --user restart voxtype-hybrid.service`。原来已经打开的 systemd 用户服务不会继承某个终端里临时 `export` 的变量。缺少密钥、返回空结果、限流、断网或超时均应回退；示例超时为 5 秒。关闭上传只需改回 `enabled = false` 并重启。模型下载与云识别是分开的：下载模型不会上传音频。
+在编辑器中只写一行 `DEEPSEEK_API_KEY=你的密钥` 并保存，然后执行 `systemctl --user restart voxtype-hybrid.service`。原来已经打开的 systemd 用户服务不会继承某个终端里临时 `export` 的变量。小于 100 毫秒的短按或纯数字静音直接丢弃，不上传也不提交。缺少密钥、返回空结果、限流、断网或超时均应回退；示例超时为 5 秒。关闭上传只需改回 `enabled = false` 并重启。模型下载与云识别是分开的：下载模型不会上传音频。
 
 ## 5. 排错与回退
 

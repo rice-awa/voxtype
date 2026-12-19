@@ -53,12 +53,18 @@ jobs:
           chmod 0755 /tmp/rustup-init
           /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain "$TOOLCHAIN" --component rustfmt --component clippy
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          python3 packaging/hybrid/ci-optional-source.py "$RUNNER_TEMP/hybrid-cargo-home"
+          echo "CARGO_HOME=$RUNNER_TEMP/hybrid-cargo-home" >> "$GITHUB_ENV"
           bash contrib/hybrid-model/prepare-runtime.sh "$RUNNER_TEMP/sherpa"
           echo "SHERPA_ONNX_LIB_DIR=$RUNNER_TEMP/sherpa/asr-lib" >> "$GITHUB_ENV"
           echo "HYBRID_SHERPA_CACHE=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
       - name: Rust checks (no API key, no private audio)
         run: |
           set -euo pipefail
+          cargo tree --locked --package voxtype --features hybrid-asr --edges normal,build > "$RUNNER_TEMP/hybrid-crates"
+          if grep -Eq 'openvino(-[[:alnum:]_-]+)? v[0-9]' "$RUNNER_TEMP/hybrid-crates"; then
+            echo 'OpenVINO is now an active dependency. Use its full SDK source before building.' >&2; exit 1
+          fi
           cargo fmt --all --check
           cargo clippy --locked --all-targets --package voxtype --features hybrid-asr --no-deps
           cargo test --locked --package voxtype --features hybrid-asr
