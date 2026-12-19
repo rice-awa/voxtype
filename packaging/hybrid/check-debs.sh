@@ -29,8 +29,9 @@ for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
     while IFS= read -r -d '' elf; do
         readelf -h "$elf" | grep 'Machine:' | grep -q 'Advanced Micro Devices X86-64'
         highest=$(objdump -T "$elf" | sed -nE 's/.*\(GLIBC_([0-9.]+)\).*/\1/p' | sort -Vu | tail -1)
-        [[ -n $highest ]] && dpkg --compare-versions "$highest" le "$max_glibc" || {
-            echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1; }
+        if [[ -z $highest ]] || ! dpkg --compare-versions "$highest" le "$max_glibc"; then
+            echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1
+        fi
         if readelf -Wd "$elf" | grep -E 'R(PATH|UNPATH)' | grep -Eq '(/tmp/|/workspace/|/work/|/state/|/root/)'; then
             echo "Build-only runtime search path: $elf" >&2; exit 1
         fi
