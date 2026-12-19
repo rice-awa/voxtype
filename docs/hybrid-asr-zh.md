@@ -19,7 +19,7 @@ voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model list
 voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" hybrid-model install
 ```
 
-模型约 **189 MiB**（4 个文件），不在安装包内。首次下载需要网络；下载器检查大小和 SHA-256，已经校验的文件不必重复下载；强制重新获取用 `hybrid-model install --force`。模型安装后，本地模式无需联网。不要使用仅支持离线整句识别的模型替换在线模型。
+模型约 **189 MiB**（4 个文件），不在安装包内。首次下载需要网络；下载器检查大小和 SHA-256，已经校验的文件不必重复下载；发现已有文件损坏时，确认要替换再用 `hybrid-model install --force`；它仍会跳过已校验通过的文件。模型安装后，本地模式无需联网。不要使用仅支持离线整句识别的模型替换在线模型。
 
 本包的命令叫 `voxtype-hybrid`，上游源码构建出来的同一个程序叫 `voxtype`。它们能同时安装，但**不能同时运行两个守护进程**。本包不会启用 Voxtype 用户服务、改快捷键、下载模型或替换原有 `~/.config/voxtype/config.toml`。已安装的 `voxtype-hybrid` 默认读取独立的 `~/.config/voxtype/hybrid.toml`，不会把录音命令发给上游守护进程；已有热键和音频配置可以手工合入，不要整份覆盖。升级时用同样的 `apt install ./两个新包`；新版示例在 `/usr/share/doc`，不会覆盖个人修改。
 

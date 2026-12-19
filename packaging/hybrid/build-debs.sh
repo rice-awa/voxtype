@@ -21,7 +21,8 @@ export CMAKE_TOOLCHAIN_FILE="$repo/cmake/x86-64-v2-toolchain.cmake"
 export VOXTYPE_VARIANT=baseline
 # Inspect the real symbol table before stripping the packaged copy.
 export CARGO_PROFILE_RELEASE_STRIP=none
-export CARGO_TARGET_DIR=$(realpath -m "${CARGO_TARGET_DIR:-$repo/target}")
+CARGO_TARGET_DIR=$(realpath -m "${CARGO_TARGET_DIR:-$repo/target}")
+export CARGO_TARGET_DIR
 HYBRID_SHERPA_CACHE=$(realpath -m "${HYBRID_SHERPA_CACHE:-$CARGO_TARGET_DIR/hybrid-sherpa}")
 export SHERPA_ONNX_LIB_DIR="$HYBRID_SHERPA_CACHE/asr-lib"
 unset SHERPA_ONNX_ARCHIVE_DIR

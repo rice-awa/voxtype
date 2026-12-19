@@ -60,7 +60,7 @@ if (( EUID == 0 )); then
     touch "$stage"/var/lib/dpkg/{available,status}
     printf 'original executable\n' > "$stage/usr/bin/voxtype"
     printf 'original config\n' > "$stage/home/test/.config/voxtype/config.toml"
-    for install in first reinstall; do
+    for _ in first reinstall; do
         dpkg --root="$stage" --log=/dev/null --unpack "$addon" "$core"
     done
     dpkg --root="$stage" --log=/dev/null --remove voxtype-hybrid fcitx5-voxtype-hybrid

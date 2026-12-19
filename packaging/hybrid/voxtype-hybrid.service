@@ -6,6 +6,7 @@ ConditionPathExists=%h/.config/voxtype/hybrid.toml
 
 [Service]
 Type=simple
+UMask=0077
 EnvironmentFile=-%h/.config/voxtype/hybrid.env
 ExecStart=/usr/bin/voxtype-hybrid --config %h/.config/voxtype/hybrid.toml -q daemon
 Restart=on-failure
