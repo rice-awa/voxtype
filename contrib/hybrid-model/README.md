@@ -23,3 +23,16 @@ cargo test --features hybrid-asr public_wav_incremental_decode -- --ignored --no
 引擎许可见 [Apache-2.0](LICENSE.sherpa-onnx)，第三方原生依赖见 [许可与声明](NOTICE-SHERPA-DEPENDENCIES.txt)。
 
 实测边界：云端 Linux amd64、4 个推理线程、离线按 80 ms 分块喂入发布者的 0.wav / 1.wav。在两段 10.05 s / 5.10 s 音频中分别产生 16 / 9 个变化的 partial，首个变化出现在音频位置 1.12 s / 1.44 s。这个数字包含样本前导静音和模型解码上下文，不是从说话到界面的实测延迟，也不能据此承诺 500 ms 首字。右上下文补零仅用于本地解码冲刷，不会传入云端。
+
+### 旧款 Intel 笔记本的指令集检查
+
+Ivy Bridge有 AVX，没有 AVX2、BMI2 或 FMA3。选择普通 `amd64` 包，不要选 Ubuntu 的可选 `amd64v3` 变体。包使用 x86-64-v2；Whisper 的 GGML 不按构建机器的 CPU 优化；独立模型进程中的 [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/v1.23.2/onnxruntime/core/mlas/lib/platform.cpp#L309-L389) 会按 CPU 特性选择计算内核。最终以实际打包的 ELF 运行结果为准。
+
+复现兼容性检查时，在隔离的 amd64 构建环境中安装 `qemu-user` 和 C 编译器。使用上面的公开 0.wav 及已经安装的模型，不要用个人录音：
+
+```sh
+python3 contrib/hybrid-model/ivybridge-smoke.py \
+  /usr/bin/qemu-x86_64 / /usr/bin/voxtype-hybrid "$MODEL_DIR" /tmp/voxtype-public-0.wav
+```
+
+这个检查先验证虚拟 CPU 真的允许运行 AVX、拒绝 AVX2/BMI2/FMA3，再用发布包的程序打开模型并验证真实增量和最终转写；它不使用麦克风或云端 API，也不代表实际笔记本的推理速度或 KDE 桌面验证。
