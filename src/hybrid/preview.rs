@@ -16,7 +16,16 @@ use tokio::{
 };
 use uuid::Uuid;
 
-pub(super) const MAX_TEXT: usize = (128 * 1024 - 8) / 2;
+// This is the Fcitx5 bridge's native single-COMMIT payload limit. The overlay
+// displays only a suffix; its narrower renderer frame must never truncate a final.
+pub(super) const MAX_TEXT: usize = 256 * 1024;
+fn overlay_excerpt(text: &str) -> &str {
+    let mut from = text.len().saturating_sub(1200);
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    &text[from..]
+}
 fn hex(text: &str) -> Result<String> {
     use std::fmt::Write;
     ensure!(
@@ -244,7 +253,8 @@ impl super::Surface for Preview {
             self.downgrade()?;
         }
         if self.overlay.is_some() {
-            self.overlay(format!("P\t{}", hex(text)?)).await;
+            self.overlay(format!("P\t{}", hex(overlay_excerpt(text))?))
+                .await;
         }
         Ok(())
     }
@@ -308,5 +318,9 @@ mod tests {
     fn unicode_wire_is_unambiguous() {
         assert_eq!(hex("中\t\n😸").unwrap(), "e4b8ad090af09f98b8");
         assert!(hex(&"a".repeat(MAX_TEXT + 1)).is_err());
+        let long = "中文🌱".repeat(9000);
+        assert!(hex(&long).is_ok()); // 90 kB, above the overlay line limit in hex
+        let visible = overlay_excerpt(&long);
+        assert!(visible.len() <= 1200 && long.ends_with(visible));
     }
 }

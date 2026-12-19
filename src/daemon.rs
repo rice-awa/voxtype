@@ -6681,15 +6681,21 @@ impl Daemon {
                     cleanup_pid_file(&path);
                 }
                 if let Some(path) = &self.state_file_path {
-                    write_state_file(path, "stopped");
+                    cleanup_state_file(path);
                 }
+                let mut lock = _instance_lock;
+                let _ = lock.release();
                 return result
                     .map_err(|e| crate::error::VoxtypeError::Config(format!("hybrid: {e}")));
             }
             #[cfg(not(all(target_os = "linux", feature = "hybrid-asr")))]
-            return Err(crate::error::VoxtypeError::Config(
-                "hybrid requires a Linux binary built with --features hybrid-asr".into(),
-            ));
+            {
+                let mut lock = _instance_lock;
+                let _ = lock.release();
+                return Err(crate::error::VoxtypeError::Config(
+                    "hybrid requires a Linux binary built with --features hybrid-asr".into(),
+                ));
+            }
         }
 
         // Engine-vs-binary mismatch check at startup so users see a desktop
