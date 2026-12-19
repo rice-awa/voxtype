@@ -1,0 +1,142 @@
+//! A single thread owns the resident sherpa recognizer. Each job gets a new stream.
+//! Consume the retained, ordered CPAL samples by absolute offset, not its lossy
+//! realtime tap. stop() hands off the same full recording plus its resampler tail.
+use super::local::LocalRecognizer;
+use anyhow::{anyhow, Context, Result};
+use std::path::PathBuf;
+use std::sync::{
+    mpsc::{sync_channel, SyncSender},
+    Arc, Condvar, Mutex,
+};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub(super) struct Feed(Arc<FeedInner>);
+struct FeedInner {
+    raw: Arc<Mutex<Vec<f32>>>,
+    state: Mutex<FeedState>,
+    wake: Condvar,
+}
+enum FeedState {
+    Open,
+    Released(Arc<Vec<f32>>),
+    Cancelled,
+}
+enum Read {
+    Chunk(Vec<f32>),
+    End,
+    Cancelled,
+}
+impl Feed {
+    pub fn new() -> Self {
+        Self(Arc::new(FeedInner {
+            raw: Default::default(),
+            state: Mutex::new(FeedState::Open),
+            wake: Condvar::new(),
+        }))
+    }
+    pub fn raw(&self) -> Arc<Mutex<Vec<f32>>> {
+        self.0.raw.clone()
+    }
+    pub fn wake(&self) {
+        self.0.wake.notify_one();
+    }
+    pub fn release(&self, all: Arc<Vec<f32>>) {
+        *self.0.state.lock().unwrap() = FeedState::Released(all);
+        self.wake();
+    }
+    pub fn cancel(&self) {
+        *self.0.state.lock().unwrap() = FeedState::Cancelled;
+        self.wake();
+    }
+    fn next(&self, offset: usize) -> Read {
+        let mut state = self.0.state.lock().unwrap();
+        loop {
+            let chunk = |s: &[f32]| {
+                s.get(offset..)
+                    .filter(|v| !v.is_empty())
+                    .map(|v| Read::Chunk(v[..v.len().min(3200)].to_vec()))
+            };
+            match &*state {
+                FeedState::Cancelled => return Read::Cancelled,
+                FeedState::Released(all) => return chunk(all).unwrap_or(Read::End),
+                FeedState::Open => {
+                    if let Some(next) = chunk(&self.0.raw.lock().unwrap()) {
+                        return next;
+                    }
+                }
+            }
+            (state, _) = self
+                .0
+                .wake
+                .wait_timeout(state, Duration::from_millis(80))
+                .unwrap();
+        }
+    }
+    pub fn level(&self) -> u8 {
+        let s = self.0.raw.lock().unwrap();
+        let tail = &s[s.len().saturating_sub(1280)..];
+        let rms = (tail.iter().map(|v| v * v).sum::<f32>() / tail.len().max(1) as f32).sqrt();
+        (rms * 320.).clamp(0., 100.) as u8
+    }
+}
+pub(super) enum Event {
+    Partial(Uuid, String),
+    LocalFinal(Uuid, Option<String>),
+}
+struct Job {
+    id: Uuid,
+    feed: Feed,
+    events: mpsc::UnboundedSender<Event>,
+}
+pub(super) struct Worker(SyncSender<Job>);
+impl Worker {
+    pub async fn load(dir: PathBuf, threads: usize) -> Result<Self> {
+        let (tx, rx) = sync_channel::<Job>(1);
+        let (ready, loaded) = oneshot::channel();
+        std::thread::Builder::new().name("voxtype-zipformer".into()).spawn(move || {
+            let model=match LocalRecognizer::load(&dir,threads){
+                Ok(model)=>model,
+                Err(e)=>{let _=ready.send(Err(anyhow!("local online model unavailable ({e}); run: voxtype hybrid-model install"))); return;}
+            };
+            if ready.send(Ok(())).is_err(){return;}
+            for job in rx {
+                let decode = || -> Result<Option<String>> {
+                    let mut stream=model.session()?; let mut offset=0;
+                    loop {match job.feed.next(offset){
+                        Read::Chunk(v)=>{offset+=v.len();if let Some(p)=stream.accept(&v)?{let _=job.events.send(Event::Partial(job.id,p));}},
+                        Read::End=>return Ok(Some(stream.finish()?)),
+                        Read::Cancelled=>return Ok(None),
+                    }}
+                };
+                let _=job.events.send(Event::LocalFinal(job.id,decode().unwrap_or(None)));
+            }
+        })?;
+        loaded.await.context("local worker exited")??;
+        Ok(Self(tx))
+    }
+    pub fn start(&self, id: Uuid, feed: Feed, events: mpsc::UnboundedSender<Event>) -> Result<()> {
+        self.0
+            .try_send(Job { id, feed, events })
+            .map_err(|_| anyhow!("local worker is busy"))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retained_buffer_includes_flush_exactly_once() {
+        let f = Feed::new();
+        f.raw().lock().unwrap().extend([1., 2., 3.]);
+        assert!(matches!(f.next(0),Read::Chunk(x) if x==[1.,2.,3.]));
+        let mut raw = std::mem::take(&mut *f.raw().lock().unwrap());
+        raw.extend([4., 5.]);
+        f.release(Arc::new(raw));
+        assert!(matches!(f.next(3),Read::Chunk(x) if x==[4.,5.]));
+        assert!(matches!(f.next(5), Read::End));
+        f.cancel();
+        assert!(matches!(f.next(0), Read::Cancelled));
+    }
+}

@@ -73,7 +73,36 @@ pub(crate) async fn dispatch(
 
     // Run the appropriate command
     match cli.command.unwrap_or(default_command) {
+        #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+        Commands::Preview { action } => voxtype::hybrid::preview_command(
+            config_path.as_deref(),
+            config.hybrid.unwrap_or_default().preview.mode,
+            action,
+        )?,
+        #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+        Commands::HybridModel { action } => {
+            use voxtype::cli::HybridModelAction;
+            let dir = config.hybrid.unwrap_or_default().model_directory();
+            match action {
+                HybridModelAction::List => println!(
+                    "zipformer-zh-en-int8 (online Chinese/English, CPU)  {}",
+                    dir.display()
+                ),
+                HybridModelAction::Install { force } => {
+                    tokio::task::spawn_blocking(move || {
+                        voxtype::hybrid::local::setup_model(&dir, force)
+                    })
+                    .await??
+                }
+            }
+        }
         Commands::Daemon => {
+            #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+            if voxtype::hybrid::instance::packaged_name()
+                && !config.hybrid.as_ref().is_some_and(|h| h.enabled)
+            {
+                anyhow::bail!("voxtype-hybrid requires [hybrid] enabled = true; install the example hybrid.toml first. No legacy daemon was started");
+            }
             super::sigpipe::ignore_sigpipe();
             let mut daemon = daemon::Daemon::new(config, config_path);
             daemon.run().await?;
@@ -601,6 +630,18 @@ pub(crate) async fn dispatch(
         }
 
         Commands::Record { action } => {
+            if config.hybrid.as_ref().is_some_and(|h| h.enabled)
+                && (action.output_mode_override().is_some()
+                    || action.model_override().is_some()
+                    || action.profile().is_some()
+                    || action.auto_submit_override().is_some()
+                    || action.smart_auto_submit_override().is_some()
+                    || action.shift_enter_newlines_override().is_some()
+                    || top_level_model.is_some()
+                    || matches!(action, voxtype::RecordAction::Stop { wait: true, .. }))
+            {
+                anyhow::bail!("hybrid dictation commits only to the original verified input context; output, model, profile and --wait overrides are not supported");
+            }
             send_record_command(&config, action, top_level_model.as_deref())?;
         }
 

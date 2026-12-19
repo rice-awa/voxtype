@@ -40,6 +40,8 @@ pub enum TextLanguageSource {
 /// Root configuration structure
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid: Option<super::HybridConfig>,
     #[serde(default)]
     pub hotkey: HotkeyConfig,
     #[serde(default)]
@@ -209,6 +211,7 @@ pub struct ActiveGguf<'a> {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            hybrid: None,
             hotkey: HotkeyConfig::default(),
             audio: AudioConfig::default(),
             whisper: WhisperConfig::default(),

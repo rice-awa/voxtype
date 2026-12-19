@@ -15,6 +15,8 @@ mod root;
 mod setup;
 
 pub use commands::Commands;
+#[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+pub use commands::{HybridModelAction, PreviewAction};
 pub use config::ConfigAction;
 pub use history::{HistoryAction, HISTORY_AFTER_HELP};
 pub use info::InfoAction;

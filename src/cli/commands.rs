@@ -10,6 +10,19 @@ pub enum Commands {
     /// Run as daemon (default if no command specified)
     Daemon,
 
+    /// Select the preview for the next hybrid dictation.
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    Preview {
+        #[command(subcommand)]
+        action: PreviewAction,
+    },
+    /// Install or list the verified bilingual online model.
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    HybridModel {
+        #[command(subcommand)]
+        action: HybridModelAction,
+    },
+
     /// Run menu bar helper (macOS)
     #[cfg(target_os = "macos")]
     Menubar,
@@ -249,4 +262,24 @@ EXAMPLES:
 
     /// Check for updates
     CheckUpdate,
+}
+
+#[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+#[derive(Subcommand)]
+pub enum PreviewAction {
+    Set {
+        #[arg(value_parser = ["auto","fcitx5","overlay","none"])]
+        mode: String,
+    },
+    Toggle,
+    Status,
+}
+#[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+#[derive(Subcommand)]
+pub enum HybridModelAction {
+    List,
+    Install {
+        #[arg(long)]
+        force: bool,
+    },
 }

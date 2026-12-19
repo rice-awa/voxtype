@@ -393,10 +393,18 @@ fn read_trigger_stamp(path: &std::path::Path) -> Option<u128> {
 /// until this is dropped, after the start has run: while it exists a
 /// `record cancel` knows a start is in flight even though the state file
 /// does not say "recording" yet.
-struct StartRequest {
+pub(crate) struct StartRequest {
     issued_at: Option<u128>,
 }
 
+#[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+pub(crate) fn start_marker_guard(idle: bool) -> StartRequest {
+    let request = StartRequest::read();
+    if idle {
+        discard_stale_cancel(request.issued_at);
+    }
+    request
+}
 impl StartRequest {
     fn read() -> Self {
         Self {
@@ -6646,6 +6654,43 @@ impl Daemon {
         // crashed daemon's leftover lockfile is recovered as stale on the
         // next start.
         let _instance_lock = acquire_instance_lock(&Config::runtime_dir())?;
+
+        if self.config.hybrid.as_ref().is_some_and(|cfg| cfg.enabled) {
+            #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+            {
+                clear_previous_daemon_files(
+                    &Config::runtime_dir(),
+                    self.state_file_path.as_deref(),
+                );
+                let result = crate::hybrid::run(
+                    &self.config,
+                    self.config_path.as_deref(),
+                    |state| {
+                        // No history/recording writes, recovery files, pre/post hooks or direct type_partial_delta.
+                        if let Some(path) = &self.state_file_path {
+                            write_state_file(path, state);
+                        }
+                    },
+                    || {
+                        self.pid_file_path = write_pid_file();
+                    },
+                    check_cancel_requested,
+                )
+                .await;
+                if let Some(path) = self.pid_file_path.take() {
+                    cleanup_pid_file(&path);
+                }
+                if let Some(path) = &self.state_file_path {
+                    write_state_file(path, "stopped");
+                }
+                return result
+                    .map_err(|e| crate::error::VoxtypeError::Config(format!("hybrid: {e}")));
+            }
+            #[cfg(not(all(target_os = "linux", feature = "hybrid-asr")))]
+            return Err(crate::error::VoxtypeError::Config(
+                "hybrid requires a Linux binary built with --features hybrid-asr".into(),
+            ));
+        }
 
         // Engine-vs-binary mismatch check at startup so users see a desktop
         // notification before the first transcription attempt would fail.

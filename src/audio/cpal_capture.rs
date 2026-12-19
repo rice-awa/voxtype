@@ -38,6 +38,10 @@ struct StreamBuildParams {
 
 /// cpal-based audio capture implementation
 pub struct CpalCapture {
+    // Hybrid reads the canonical sample buffer by monotonic offset, never the
+    // lossy realtime tap. Only stop() takes it (including the resampler tail).
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    hybrid_buffer: Option<Arc<Mutex<Vec<f32>>>>,
     /// Audio configuration
     config: AudioConfig,
     /// Command sender to the capture thread
@@ -47,9 +51,21 @@ pub struct CpalCapture {
 }
 
 impl CpalCapture {
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    pub(crate) fn for_hybrid(
+        config: &AudioConfig,
+        raw: Arc<Mutex<Vec<f32>>>,
+    ) -> Result<Self, AudioError> {
+        let mut capture = Self::new(config)?;
+        capture.config.sample_rate = 16_000;
+        capture.hybrid_buffer = Some(raw);
+        Ok(capture)
+    }
     /// Create a new cpal audio capture instance
     pub fn new(config: &AudioConfig) -> Result<Self, AudioError> {
         Ok(Self {
+            #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+            hybrid_buffer: None,
             config: config.clone(),
             cmd_tx: None,
             thread_handle: None,
@@ -205,7 +221,13 @@ impl AudioCapture for CpalCapture {
         let (ready_tx, ready_rx) = oneshot::channel::<Result<(), String>>();
 
         // Shared state
-        let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
+        #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+        let (samples, strict_rate) = match &self.hybrid_buffer {
+            Some(buffer) => (buffer.clone(), true),
+            None => (Arc::new(Mutex::new(Vec::<f32>::new())), false),
+        };
+        #[cfg(not(all(target_os = "linux", feature = "hybrid-asr")))]
+        let (samples, strict_rate) = (Arc::new(Mutex::new(Vec::<f32>::new())), false);
         let samples_clone = samples.clone();
 
         // Spawn audio capture thread
@@ -244,6 +266,11 @@ impl AudioCapture for CpalCapture {
                     ) {
                         Ok(r) => Some(r),
                         Err(e) => {
+                            if strict_rate {
+                                let _ = ready_tx
+                                    .send(Err("required 16 kHz conversion unavailable".into()));
+                                return;
+                            }
                             tracing::error!("{e}; capture will run without rate conversion");
                             None
                         }
@@ -342,7 +369,13 @@ impl AudioCapture for CpalCapture {
                         };
 
                         // Send samples back
-                        let _ = response_tx.send(collected);
+                        let _ = response_tx.send(
+                            if strict_rate && stream_dead.load(Ordering::SeqCst) {
+                                Vec::new() // never upload or commit an incomplete recording
+                            } else {
+                                collected
+                            },
+                        );
                         break;
                     }
                     Ok(CaptureCommand::GetSamples(response_tx)) => {

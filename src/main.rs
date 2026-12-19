@@ -26,6 +26,16 @@ async fn main() -> anyhow::Result<()> {
     sigpipe::reset_sigpipe();
 
     let cli = Cli::parse();
+    // The optional side-by-side package keeps even its default config separate.
+    // Explicit --config always wins; normal upstream voxtype retains its lookup.
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    let cli = {
+        let mut cli = cli;
+        if cli.config.is_none() && voxtype::hybrid::instance::packaged_name() {
+            cli.config = config::Config::config_dir().map(|p| p.join("hybrid.toml"));
+        }
+        cli
+    };
 
     // Import, retranscribe, the sound check and the waveform print their
     // own progress, meters or result, so only warnings show unless -v asks

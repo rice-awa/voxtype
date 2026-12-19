@@ -24,6 +24,12 @@ pub(crate) fn send_record_command(
     // `daemon_status::check_daemon_running`, so this stays in sync with the
     // checks in `voxtype meeting` and `voxtype status`.
     let pid = daemon_status::check_daemon_running()?;
+    #[cfg(all(target_os = "linux", feature = "hybrid-asr"))]
+    if config.hybrid.as_ref().is_some_and(|h| h.enabled)
+        || voxtype::hybrid::instance::packaged_name()
+    {
+        voxtype::hybrid::instance::require_target(pid)?;
+    }
 
     // Handle cancel separately (uses file trigger instead of signal)
     if matches!(action, RecordAction::Cancel) {

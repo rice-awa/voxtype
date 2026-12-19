@@ -71,6 +71,12 @@ pub fn load_config(path: Option<&Path>) -> Result<Config, VoxtypeError> {
             // nothing to salvage from a file we cannot parse at all.
             let (parsed, rejected) = parse_config_salvaging(&contents)
                 .map_err(|e| VoxtypeError::Config(format!("Invalid config: {}", e)))?;
+            if rejected.iter().any(|name| name == "hybrid") {
+                return Err(VoxtypeError::Config(
+                    "Invalid [hybrid] settings: not falling back to another recording pipeline"
+                        .into(),
+                ));
+            }
             config = parsed;
 
             for key in &rejected {
