@@ -75,16 +75,21 @@ jobs:
           cargo clippy --locked --all-targets --package voxtype --features hybrid-asr --no-deps
           # The pre-existing meetings jail test needs working user/mount/PID
           # namespaces. Hosted container security policy can block those even
-          # with bwrap installed. Probe without escalating or loosening policy.
-          if reason=$(timeout 10s bwrap --unshare-all --unshare-user --share-net \
+          # with bwrap installed. Use the cargo test actor's UID and require
+          # a fresh user namespace even when the enclosing container uses UID 0.
+          # Do not escalate or loosen policy.
+          if reason=$(LC_ALL=C timeout 10s bwrap --unshare-all --unshare-user --share-net \
               --die-with-parent --new-session --clearenv --ro-bind /usr /usr \
               --ro-bind /lib64 /lib64 --ro-bind /lib /lib --proc /proc --dev /dev \
               /usr/bin/true 2>&1); then
             cargo test --locked --package voxtype --features hybrid-asr
-          else
+          elif grep -Eqi 'No permissions to (creat|unshar).*namespace|((creat|unshar).*namespace|make / slave).*(Operation not permitted|Permission denied)' <<<"$reason"; then
             printf '::warning::Skipping only the pre-existing Codex jail test because the namespace probe failed: %s\n' "${reason:-no output (startup rejected or timed out)}"
             cargo test --locked --package voxtype --features hybrid-asr -- \
               --skip meeting::assistant::tests::codex_runs_in_a_jail_that_hides_home
+          else
+            printf 'Unexpected bwrap probe failure; will not skip any tests: %s\n' "${reason:-no output}" >&2
+            cargo test --locked --package voxtype --features hybrid-asr
           fi
       - name: Decode a public bilingual-model fixture (never record a microphone)
         run: |
@@ -107,7 +112,17 @@ jobs:
           # Trust only this workflow-owned checkout for the package metadata
           # commands, not a wildcard or the non-root smoke test environment.
           checkout=$(realpath -e "$GITHUB_WORKSPACE")
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$checkout" \
+          release_env=()
+          if [[ "${{ matrix.ubuntu }}" == "24.04" ]]; then
+            # Noble's release bindgen cannot parse the x86-64-v2 Whisper C
+            # headers. The locked 0.15.0 CPU bindings are bundled in the
+            # crate. Keep live bindgen for tests and the 26.04 build; the
+            # normal native builds and installed-package smoke tests still run.
+            python3 -c 'import tomllib; p = [x["version"] for x in tomllib.load(open("Cargo.lock", "rb"))["package"] if x["name"] == "whisper-rs-sys"]; assert p == ["0.15.0"], f"Review Noble bindgen workaround for versions {p!r}"'
+            release_env+=(WHISPER_DONT_GENERATE_BINDINGS=1)
+          fi
+          env -u WHISPER_DONT_GENERATE_BINDINGS "${release_env[@]}" \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$checkout" \
             packaging/hybrid/build-debs.sh "$RUNNER_TEMP/hybrid-debs"
           adduser --disabled-password --gecos '' voxtype-test
           runuser -u voxtype-test -- bash -c 'mkdir -p "$HOME/.config/voxtype"; printf "test-only: do not replace\n" > "$HOME/.config/voxtype/config.toml"'
