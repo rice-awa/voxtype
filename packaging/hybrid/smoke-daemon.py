@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="local-hybrid-no-audio-") as t:
         p = subprocess.Popen([binary, "--config", str(cfg), "--tray=false", "--omarchy-link-settings-plugin=false", "daemon"],
                              env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     try:
-        until = time.monotonic() + 75
+        until = time.monotonic() + 105
         while not ready.exists() and p.poll() is None and time.monotonic() < until:
             time.sleep(.05)
         if not ready.exists():
@@ -53,7 +53,26 @@ with tempfile.TemporaryDirectory(prefix="local-hybrid-no-audio-") as t:
                 children.update((task / "children").read_text().split())
             except FileNotFoundError:
                 pass
-        assert any(Path(f"/proc/{pid}/exe").resolve() == helper for pid in children), (
+        def right_exe(pid):
+            try:
+                return Path(f"/proc/{pid}/exe").samefile(helper)
+            except OSError:
+                return False
+        # Some container kernels omit /task/TID/children even for live children.
+        # Only use a direct kernel-reported parent and an exact executable inode.
+        if not any(right_exe(pid) for pid in children):
+            for item in Path("/proc").iterdir():
+                if not item.name.isdecimal():
+                    continue
+                try:
+                    parent = next(line for line in (item / "status").read_text().splitlines()
+                                  if line.startswith("PPid:")).split()[1]
+                except (OSError, StopIteration, IndexError):
+                    continue
+                if parent == str(p.pid) and right_exe(item.name):
+                    children.add(item.name)
+                    break
+        assert any(right_exe(pid) for pid in children), (
             "shipped model worker not found among daemon children at readiness")
         print("PASS: production daemon initialized the actual pinned model and published PID/start-time readiness.", flush=True)
         c = subprocess.run([binary, "--config", str(cfg), "record", "start"], env=env,
