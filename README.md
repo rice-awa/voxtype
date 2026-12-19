@@ -1,5 +1,7 @@
 # Voxtype
 
+**[中文：KDE Wayland 实时语音输入（Hybrid ASR Fork）](docs/hybrid-asr-zh.md)** · 本地 Zipformer 边说边出字，可选 DeepSeek 松键定稿。
+
 [![Voxtype - Voice to Text for Linux](website/images/og-preview.png)](https://voxtype.io)
 
 **[voxtype.io](https://voxtype.io)**

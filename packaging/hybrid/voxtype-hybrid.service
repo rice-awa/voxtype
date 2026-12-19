@@ -1,0 +1,15 @@
+[Unit]
+Description=Voxtype Hybrid push-to-talk dictation
+After=graphical-session.target pipewire.service pipewire-pulse.service
+PartOf=graphical-session.target
+ConditionPathExists=%h/.config/voxtype/hybrid.toml
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/voxtype/hybrid.env
+ExecStart=/usr/bin/voxtype-hybrid --config %h/.config/voxtype/hybrid.toml -q daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Inspect and exercise actual payloads; no installation, credentials or microphone.
+set -euo pipefail
+export LC_ALL=C
+core=$(realpath -- "${1:?usage: check-debs.sh core.deb addon.deb}")
+addon=$(realpath -- "${2:?usage: check-debs.sh core.deb addon.deb}")
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+version=$(dpkg-deb -f "$core" Version)
+for spec in "voxtype-hybrid:$core" "fcitx5-voxtype-hybrid:$addon"; do
+    name=${spec%%:*}; deb=${spec#*:}
+    [[ $(dpkg-deb -f "$deb" Package) == "$name" ]]
+    [[ $(dpkg-deb -f "$deb" Version) == "$version" ]]
+    [[ $(dpkg-deb -f "$deb" Architecture) == amd64 ]]
+    dpkg-deb -R "$deb" "$tmp/$name"
+    stage="$tmp/$name"
+    for path in etc home root usr/bin/voxtype usr/lib/systemd/user/default.target.wants \
+        DEBIAN/preinst DEBIAN/postinst DEBIAN/prerm DEBIAN/postrm DEBIAN/triggers; do
+        [[ ! -e "$stage/$path" ]] || { echo "Unexpected install side effect: $path" >&2; exit 1; }
+    done
+    (cd "$stage" && md5sum -c --quiet DEBIAN/md5sums)
+    # Ensure payloads on disk are executable on amd64 Ubuntu 24.04, not Debian 13 builds.
+    while IFS= read -r -d '' elf; do
+        readelf -h "$elf" | grep 'Machine:' | grep -q 'Advanced Micro Devices X86-64'
+        highest=$(objdump -T "$elf" | sed -nE 's/.*\(GLIBC_([0-9.]+)\).*/\1/p' | sort -Vu | tail -1)
+        [[ -n $highest ]] && dpkg --compare-versions "$highest" le 2.39 || {
+            echo "Unverified glibc ABI ($highest): $elf" >&2; exit 1; }
+        if ldd "$elf" | grep -F 'not found'; then echo "Unresolved dependency: $elf" >&2; exit 1; fi
+        printf '%s: highest GLIBC_%s\n' "$(basename "$elf")" "$highest"
+    done < <(find "$stage/usr" \( -name '*.so' -o -path '*/bin/*' \) -type f -print0)
+done
+bin="$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid"
+[[ -x "$bin" && -x "$tmp/voxtype-hybrid/usr/bin/voxtype-hybrid-overlay" ]]
+[[ -f "$tmp/fcitx5-voxtype-hybrid/usr/lib/x86_64-linux-gnu/fcitx5/libvoxtypehybrid.so" ]]
+[[ -f "$tmp/fcitx5-voxtype-hybrid/usr/share/fcitx5/addon/voxtypehybrid.conf" ]]
+mkdir -m700 "$tmp/home" "$tmp/runtime"
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/config" XDG_DATA_HOME="$tmp/home/data" XDG_RUNTIME_DIR="$tmp/runtime"
+unset DEEPSEEK_API_KEY DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+cfg="$tmp/voxtype-hybrid/usr/share/doc/voxtype-hybrid/examples/hybrid.toml"
+"$bin" --version
+"$bin" --config "$cfg" hybrid-model list
+"$bin" --config "$cfg" preview status
+printf '%s\n' 'Debian packages: metadata, files, glibc floor and offline CLI passed.'

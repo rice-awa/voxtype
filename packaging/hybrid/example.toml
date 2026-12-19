@@ -1,0 +1,31 @@
+# ~/.config/voxtype/hybrid.toml — example for the separate voxtype-hybrid.service.
+# This example does not change ~/.config/voxtype/config.toml or send audio off-device.
+[hybrid]
+enabled = true
+threads = 4
+update_interval_ms = 80
+# model_dir = "/absolute/path/to/the/verified/model"
+
+[hybrid.cloud]
+enabled = false
+api_key_env = "DEEPSEEK_API_KEY"
+endpoint = "https://api.deepseek.com/v1/tools/asr"
+timeout_ms = 5000
+
+[hybrid.preview]
+mode = "auto" # auto | fcitx5 | overlay | none
+bottom_margin = 72
+max_width = 680
+font_size = 17
+
+# KDE global command shortcuts normally support toggle, not separate release.
+# Existing users of Voxtype's built-in press/release hotkey may copy their
+# known-good [hotkey] settings instead.
+[hotkey]
+enabled = false
+
+[audio]
+keep_failed_recordings = false
+
+[history]
+enabled = false

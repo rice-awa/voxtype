@@ -1,0 +1,95 @@
+name: Hybrid ASR · Ubuntu 24.04 amd64
+
+on:
+  push:
+    branches: [feature/hybrid-asr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hybrid-asr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # This is an opt-in fork build, not an upstream release or a tag publisher.
+    if: github.repository == 'rice-awa/voxtype' && github.ref == 'refs/heads/feature/hybrid-asr'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CARGO_BUILD_JOBS: "2"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+      # Avoid multi-gigabyte test debuginfo on the hosted runner.
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      REQUIRE_NATIVE_IPC: "1"
+    steps:
+      - name: Install Noble toolchain and native libraries
+        run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends build-essential cmake pkg-config git curl \
+              ca-certificates dpkg-dev binutils bzip2 xz-utils unzip python3 clang libclang-dev \
+              libasound2-dev libgtk-3-dev libgtk-layer-shell-dev libfcitx5core-dev \
+              libx11-dev libxi-dev libxtst-dev libssl-dev sway fonts-dejavu-core
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Rust and pinned sherpa static runtime
+        env:
+          TOOLCHAIN: "1.100.1"
+        run: |
+          set -euo pipefail
+          curl -fsSL --proto '=https' https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init
+          curl -fsSL --proto '=https' https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init.sha256 -o /tmp/rustup-init.sha256
+          (cd /tmp && sha256sum -c rustup-init.sha256)
+          chmod 0755 /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain "$TOOLCHAIN" --component rustfmt --component clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          bash contrib/hybrid-model/prepare-runtime.sh "$RUNNER_TEMP/sherpa"
+          echo "SHERPA_ONNX_LIB_DIR=$RUNNER_TEMP/sherpa/asr-lib" >> "$GITHUB_ENV"
+          echo "HYBRID_SHERPA_CACHE=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
+      - name: Rust checks (no API key, no private audio)
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets --package voxtype --features hybrid-asr --no-deps
+          cargo test --locked --package voxtype --features hybrid-asr
+      - name: Decode a public bilingual-model fixture (never record a microphone)
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$RUNNER_TEMP/voxtype-public-fixture"
+          mkdir -p "$fixture"
+          printf '[hybrid]\nmodel_dir = "%s"\n' "$fixture/model" > "$fixture/model.toml"
+          cargo run --quiet --locked --package voxtype --features hybrid-asr --bin voxtype -- \
+            --config "$fixture/model.toml" hybrid-model install
+          curl -fsSL --retry 2 --proto '=https' -o "$fixture/0.wav" \
+            'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/98590b7ed6443e77b714204da2757d75e1a642f4/test_wavs/0.wav'
+          printf '%s  %s\n' 7d93384ca14702cc584a7a33fe2fed92e89e708549161cb12ea38c916882103b "$fixture/0.wav" | sha256sum -c -
+          VOXTYPE_TEST_ZIPFORMER_DIR="$fixture/model" VOXTYPE_TEST_ZIPFORMER_WAV="$fixture/0.wav" \
+            cargo test --locked --package voxtype --features hybrid-asr public_wav_incremental_decode -- --ignored
+      - name: Build, check and install real packages
+        run: |
+          set -euo pipefail
+          packaging/hybrid/build-debs.sh "$RUNNER_TEMP/hybrid-debs"
+          adduser --disabled-password --gecos '' voxtype-test
+          runuser -u voxtype-test -- bash -c 'mkdir -p "$HOME/.config/voxtype"; printf "test-only: do not replace\n" > "$HOME/.config/voxtype/config.toml"'
+          apt-get install -qy "$RUNNER_TEMP"/hybrid-debs/*.deb
+          runuser -u voxtype-test -- voxtype-hybrid --version
+          runuser -u voxtype-test -- python3 contrib/hybrid-overlay/headless-smoke.py /usr/bin/voxtype-hybrid-overlay
+          apt-get remove -qy voxtype-hybrid fcitx5-voxtype-hybrid
+          runuser -u voxtype-test -- grep -Fx 'test-only: do not replace' /home/voxtype-test/.config/voxtype/config.toml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxtype-hybrid-ubuntu-24.04-amd64
+          path: ${{ runner.temp }}/hybrid-debs/
+          if-no-files-found: error
+          retention-days: 30
