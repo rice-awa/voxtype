@@ -405,3 +405,8 @@ required-features = ["cohere"]
 # if needed) once that PR merges and ships in a crates.io release.
 [patch.crates-io]
 openvino-genai = { git = "https://github.com/voxtype/openvino-rs", branch = "whisper-pipeline-with-properties" }
+
+[[bin]]
+name = "voxtype-zipformer"
+path = "src/bin/voxtype_zipformer.rs"
+required-features = ["hybrid-asr"]
