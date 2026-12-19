@@ -48,13 +48,13 @@ int main() {
     field->reportedFrontend = "dbus";
     CHECK(rpc("BEGIN\t"+id+"\tauto") == "OK\n");
     CHECK(rpc("PARTIAL\t"+id+"\te4b8ad61") == "OK\n");
-    CHECK(field->inputPanel().clientPreedit().toString() == u8"中a");
+    CHECK(field->inputPanel().clientPreedit().toString() == "中a");
     CHECK(field->inputPanel().clientPreedit().toStringForCommit().empty());
     CHECK(field->inputPanel().clientPreedit().cursor() == 4);
     CHECK(rpc("COMMIT\t"+id+"\te4b8ad62") == "OK\n");
     CHECK(field->inputPanel().clientPreedit().empty());
     CHECK(rpc("COMMIT\t"+id+"\te4b8ad62") == "STALE\n");
-    CHECK(field->committed == std::vector<std::string>{u8"中b"});
+    CHECK(field->committed == std::vector<std::string>{"中b"});
     id.back()='9'; CHECK(rpc("BEGIN\t"+id+"\tfcitx5") == "OK\n");
     CHECK(rpc("PARTIAL\t"+id+"\t61") == "OK\n");
     field->focusOut(); other.focusIn(); other.focusOut(); field->focusIn();
