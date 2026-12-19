@@ -1,9 +1,11 @@
 //! Linux opt-in hybrid dictation. Owns no text before the context ticket from Fcitx.
 //! Partial text is only preedit/overlay, final text only a context-bound commit.
+mod child;
 mod cloud;
 pub mod instance;
 pub mod local;
 mod preview;
+mod wire;
 mod worker;
 
 use crate::{
@@ -524,16 +526,32 @@ async fn begin(
     let id = Uuid::new_v4();
     let mut preview = Preview::begin(id, mode, &h.preview, &h.cloud.api_key_env).await?;
     let feed = Feed::new();
-    let mut cap = CpalCapture::for_hybrid(&config.audio, feed.raw())?;
+    // Await a real native stream acknowledgement before opening the microphone.
+    // A missing/crashed helper cannot silently turn this into cloud-only capture.
+    if worker.start(id, feed.clone(), tx.clone()).await.is_err() || preview.check().await.is_err() {
+        feed.cancel();
+        preview.cancel().await;
+        bail!("input focus or isolated local decoder unavailable");
+    }
+    let mut cap = match CpalCapture::for_hybrid(&config.audio, feed.raw()) {
+        Ok(cap) => cap,
+        Err(e) => {
+            feed.cancel();
+            preview.cancel().await;
+            return Err(e.into());
+        }
+    };
     // Drop the best-effort tap; the worker reads absolute offsets from the retained PCM.
     if let Err(e) = cap.start().await {
+        feed.cancel();
         preview.cancel().await;
         return Err(e.into());
     }
-    if preview.check().await.is_err() || worker.start(id, feed.clone(), tx.clone()).is_err() {
+    if preview.check().await.is_err() {
+        feed.cancel();
         preview.cancel().await;
         let _ = cap.stop().await;
-        bail!("input focus or local worker no longer available");
+        bail!("input focus no longer available");
     }
     Ok(Session {
         id,

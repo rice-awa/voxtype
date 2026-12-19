@@ -1,7 +1,7 @@
-//! A single thread owns the resident sherpa recognizer. Each job gets a new stream.
+//! A single thread owns anonymous pipes to the isolated resident ASR process.
 //! Consume the retained, ordered CPAL samples by absolute offset, not its lossy
 //! realtime tap. stop() hands off the same full recording plus its resampler tail.
-use super::local::LocalRecognizer;
+use super::child::LocalProcess;
 use anyhow::{anyhow, Context, Result};
 use std::path::PathBuf;
 use std::sync::{
@@ -87,6 +87,7 @@ pub(super) enum Event {
     LocalFinal(Uuid, Option<String>),
 }
 struct Job {
+    ready: oneshot::Sender<bool>,
     id: Uuid,
     feed: Feed,
     events: mpsc::UnboundedSender<Event>,
@@ -97,10 +98,11 @@ impl Worker {
         let (tx, rx) = sync_channel::<Job>(1);
         let (ready, loaded) = oneshot::channel();
         let work = move || {
-            let model = match LocalRecognizer::load(&dir, threads) {
+            let load = || LocalProcess::load(&dir, threads);
+            let mut model = match load() {
                 Ok(model) => model,
                 Err(e) => {
-                    let _=ready.send(Err(anyhow!("local online model unavailable ({e}); run: voxtype hybrid-model install (package: voxtype-hybrid hybrid-model install)")));
+                    let _ = ready.send(Err(anyhow!("isolated local decoder or online model unavailable ({e}); run: voxtype hybrid-model install (package: voxtype-hybrid hybrid-model install)")));
                     return;
                 }
             };
@@ -108,18 +110,29 @@ impl Worker {
                 return;
             }
             for job in rx {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    decode_job(&model, &job)
-                })) {
-                    Ok(result) => {
-                        let _ = job
-                            .events
-                            .send(Event::LocalFinal(job.id, result.unwrap_or(None)));
-                    }
+                let Job {
+                    ready,
+                    id,
+                    feed,
+                    events,
+                } = job;
+                let outcome = match model.begin() {
                     Err(_) => {
-                        let _ = job.events.send(Event::LocalFinal(job.id, None));
-                        // Never reuse a native recognizer after a Rust unwind.
-                        break;
+                        let _ = ready.send(false);
+                        Err(anyhow!("local worker unavailable"))
+                    }
+                    Ok(()) if ready.send(true).is_err() => model.cancel().map(|()| None),
+                    Ok(()) => decode_job(&mut model, &feed, id, &events),
+                };
+                let broken = outcome.is_err();
+                let _ = events.send(Event::LocalFinal(id, outcome.unwrap_or(None)));
+                if broken {
+                    // No automatic audio replay. Kill the failed child before one
+                    // fresh model load for future, independently started sessions.
+                    drop(model);
+                    match load() {
+                        Ok(next) => model = next,
+                        Err(_) => break,
                     }
                 }
             }
@@ -130,25 +143,50 @@ impl Worker {
         loaded.await.context("local worker exited")??;
         Ok(Self(tx))
     }
-    pub fn start(&self, id: Uuid, feed: Feed, events: mpsc::UnboundedSender<Event>) -> Result<()> {
+    pub async fn start(
+        &self,
+        id: Uuid,
+        feed: Feed,
+        events: mpsc::UnboundedSender<Event>,
+    ) -> Result<()> {
+        let (ready, ack) = oneshot::channel();
         self.0
-            .try_send(Job { id, feed, events })
-            .map_err(|_| anyhow!("local worker is busy"))
+            .try_send(Job {
+                ready,
+                id,
+                feed,
+                events,
+            })
+            .map_err(|_| anyhow!("local worker is unavailable"))?;
+        anyhow::ensure!(
+            tokio::time::timeout(Duration::from_secs(4), ack)
+                .await
+                .context("local stream setup timeout")??,
+            "local stream not ready"
+        );
+        Ok(())
     }
 }
-fn decode_job(model: &LocalRecognizer, job: &Job) -> Result<Option<String>> {
-    let mut stream = model.session()?;
+fn decode_job(
+    model: &mut LocalProcess,
+    feed: &Feed,
+    id: Uuid,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<Option<String>> {
     let mut offset = 0;
     loop {
-        match job.feed.next(offset) {
+        match feed.next(offset) {
             Read::Chunk(v) => {
                 offset += v.len();
-                if let Some(preview) = stream.accept(&v)? {
-                    let _ = job.events.send(Event::Partial(job.id, preview));
+                if let Some(preview) = model.accept(&v)? {
+                    let _ = events.send(Event::Partial(id, preview));
                 }
             }
-            Read::End => return Ok(Some(stream.finish()?)),
-            Read::Cancelled => return Ok(None),
+            Read::End => return Ok(Some(model.finish()?)),
+            Read::Cancelled => {
+                model.cancel()?;
+                return Ok(None);
+            }
         }
     }
 }
