@@ -50,7 +50,7 @@ voxtype-hybrid --config "$HOME/.config/voxtype/hybrid.toml" preview status
 
 ## 4. 自愿开启 DeepSeek
 
-编辑 `~/.config/voxtype/hybrid.toml`，把 **`[hybrid.cloud]`** 内的 `enabled` 改成 `true`。这意味着**每次完成录音时整段语音会发送给 DeepSeek**；长录音在较安静的位置依次切分，每段不超过 115 秒；任一段失败就采用整段本地结果，不把远端半句乱拼到本地正文。可能产生费用，不会对同一段自动重试。只改这一项，不要把密钥粘到 TOML、终端命令、日志或工单里。
+DeepSeek 的[官方语音识别接口](https://api-docs.deepseek.com/zh-cn/guides/asr/)不提供流式结果，限制每次 120 秒和 8 MiB；本地的实时字幕不来自它。编辑 `~/.config/voxtype/hybrid.toml`，把 **`[hybrid.cloud]`** 内的 `enabled` 改成 `true`。这意味着**每次完成录音时整段语音会发送给 DeepSeek**；长录音在较安静的位置依次切分，每段不超过 115 秒；任一段失败就采用整段本地结果，不把远端半句乱拼到本地正文。可能产生费用，不会对同一段自动重试。只改这一项，不要把密钥粘到 TOML、终端命令、日志或工单里。
 
 systemd 用户服务可读私有环境文件：
 
@@ -71,6 +71,8 @@ chmod 600 ~/.config/voxtype/hybrid.env
 - **恢复原版**：`systemctl --user disable --now voxtype-hybrid.service`，恢复原快捷键，按原来的状态启动 `voxtype.service`。`voxtype-hybrid` 只在独立配置明确启用 Hybrid 时运行；要重新用旧引擎，启动原版 `voxtype`，不必改回上游配置。不需要就 `sudo apt remove voxtype-hybrid fcitx5-voxtype-hybrid`；模型、环境文件、个人配置不自动删除，不要删除整个 Voxtype 目录。
 
 ## 开发与验证
+
+为什么字幕用 GTK3：上游 OSD 传的是音量帧，不是私密转录通道。本版不把文字加到该广播；独立进程显示字幕，用系统自带的 GTK3 + gtk-layer-shell。Ubuntu 24.04 仓库提供 gtk-layer-shell 0.8.2，没有 GTK4 layer-shell 开发包；该发行版的 LayerShellQt 依赖 Qt5，并非 Qt6。
 
 Ubuntu 24.04 amd64 的依赖和步骤见 [只读权限的构建工作流](../.github/workflows/hybrid-asr-check.yml)。主命令是 `packaging/hybrid/build-debs.sh /绝对路径/输出目录`。它构建真正启用 `hybrid-asr` 的二进制及两个原生组件，运行 CTest，计算运行库依赖，检查 ABI，测试包内 CLI，写出 `SHA256SUMS`。这项工作流不推标签或发布 Release。不带 `--features hybrid-asr` 的上游构建不拉入 sherpa-onnx。
 
