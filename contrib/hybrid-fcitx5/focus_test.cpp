@@ -78,6 +78,18 @@ int main() {
     field->setCapabilityFlags(CapabilityFlag::Password);
     CHECK(rpc("CHECK\t"+id) == "STALE\n");
     field->setCapabilityFlags(CapabilityFlag::Preedit);
+    id.back()='e'; CHECK(rpc("BEGIN\t"+id+"\tauto") == "OK\n");
+    CHECK(rpc("PARTIAL\t"+id+"\t61") == "OK\n");
+    KeyEvent release(field.get(), Key(FcitxKey_Escape), true);
+    CHECK(!field->keyEvent(release));
+    CHECK(rpc("CHECK\t"+id) == "OK\n");
+    CHECK(field->inputPanel().clientPreedit().toString() == "a");
+    KeyEvent escape(field.get(), Key(FcitxKey_Escape), false);
+    CHECK(!field->keyEvent(escape));
+    CHECK(field->inputPanel().clientPreedit().empty());
+    CHECK(rpc("CHECK\t"+id) == "STALE\n");
+    CHECK(rpc("COMMIT\t"+id+"\t62") == "STALE\n");
+    CHECK(field->committed.size() == 1 && other.committed.empty());
     id.back()='d'; CHECK(rpc("BEGIN\t"+id+"\tauto") == "OK\n");
     field.reset(); other.focusIn();
     CHECK(rpc("COMMIT\t"+id+"\t62") == "STALE\n"); CHECK(other.committed.empty());
